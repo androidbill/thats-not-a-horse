@@ -45,7 +45,8 @@ Installing is optional. Scanning the room's QR code plays straight in the browse
 
 ## Versions
 
-The version number is in `js/version.js`. Change it for each release, then tag it with `git tag vX.Y.Z`.
+The version number is in `js/version.js`, written as `YEAR.MONTH.DAY.NUMBER`, for example `2026.12.18.01`.
+The number counts that day's releases (`.01`, `.02`). Change it for each release, then tag it with `git tag v2026.12.18.01`.
 It shows on the home screen and in the in-game menu, and a new number makes installed copies refresh.
 
 ## Changing the phrases
