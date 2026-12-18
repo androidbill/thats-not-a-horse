@@ -1,0 +1,674 @@
+import { firebaseConfig } from './config.js';
+import * as G from './game.js';
+import { PACKS, pickPhrases } from './prompts.js';
+import { qrMatrix } from './qr.js';
+import { createPad, decode, paint, replay, INKS, NIBS, ERASER } from './pad.js';
+import { h, s, real, face, FACES } from './dom.js';
+import { logo } from './logo.js';
+
+const query = new URLSearchParams(location.search);
+const dev = ['localhost', '127.0.0.1'].includes(location.hostname);
+const slot = dev ? query.get('p') : null; // lets dev/table.html run several phones on one page
+const boxKey = (k) => `not-a-horse:${slot ?? ''}:${k}`;
+const box = {
+  get(k, fallback = null) { try { return JSON.parse(localStorage.getItem(boxKey(k))) ?? fallback; } catch { return fallback; } },
+  set(k, v) { try { localStorage.setItem(boxKey(k), JSON.stringify(v)); } catch { /* storage full or blocked */ } },
+  del(k) { try { localStorage.removeItem(boxKey(k)); } catch { /* storage blocked */ } },
+};
+
+const GRACE = 5000; // after the timer ends, before others fill in for a missing player
+const AWAY = 30000; // offline this long and the strips move on without you
+const HOST_AWAY = 10000;
+const REACTIONS = ['😂', '😮', '👏', '❤️', '💀'];
+const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+let db;
+let S = {};
+let screen = { key: null };
+let installPrompt = null;
+const me = { name: box.get('name', ''), face: box.get('face', Math.floor(Math.random() * FACES)) };
+const app = document.getElementById('app');
+const bar = document.getElementById('timer');
+
+const room = (p) => `rooms/${S.code}/${p}`;
+const order = () => S.meta?.order ?? [];
+const myIndex = () => order().indexOf(db.uid);
+const nameOf = (id) => S.meta?.roster?.[id]?.name ?? S.players?.[id]?.name ?? 'Someone';
+const faceOf = (id) => S.meta?.roster?.[id]?.face ?? S.players?.[id]?.face ?? 0;
+const isHost = () => S.meta?.host === db.uid;
+const isDone = (id) => !!S.done?.[S.meta.round]?.[S.meta.step]?.[id];
+const turnKey = () => `${S.meta.round}:${S.meta.step}`;
+const byJoined = (players) => (a, b) => players[a].joined - players[b].joined || (a < b ? -1 : 1);
+
+// ---------- small UI helpers ----------
+let toastTimer;
+function toast(text) {
+  const t = document.getElementById('toast');
+  t.textContent = text;
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, 4000);
+}
+const button = (label, onclick, cls = 'btn', extra = {}) => h('button', { type: 'button', class: cls, onclick, ...extra }, label);
+
+function dialog(title, body, actions = []) {
+  const d = h('dialog', { class: 'dialog', 'aria-label': title, onclose: () => d.remove() },
+    h('h2', {}, title), body,
+    h('div', { class: 'stack' },
+      actions.map(([label, fn, cls]) => button(label, () => { d.close(); fn(); }, cls)),
+      button('Close', () => d.close(), 'btn quiet')));
+  document.body.append(d);
+  d.showModal();
+}
+function choice(label, options, value, onpick) {
+  return h('fieldset', { class: 'choice' }, h('legend', {}, label),
+    h('div', { class: 'choice-row' }, options.map(([id, text]) => h('label', {},
+      h('input', { type: 'radio', name: label, value: id, checked: id === value, disabled: !onpick, onchange: () => onpick(id) }),
+      h('span', {}, text)))));
+}
+const howTo = () => dialog('How to play', h('ol', { class: 'rules' },
+  h('li', {}, 'Everyone picks a secret phrase. It becomes the top of your paper strip.'),
+  h('li', {}, 'Strips get passed round. Draw the phrase you are given, with no letters or numbers.'),
+  h('li', {}, 'The next player sees only your drawing and writes what they think it is. Then that gets drawn, and so on.'),
+  h('li', {}, 'At the end, unfold each strip together and give a sticker to the page that made you laugh most. Most stickers wins.')));
+const installHelp = () => dialog('Add the game to your phone', h('ul', { class: 'rules' },
+  h('li', {}, h('b', {}, 'iPhone: '), 'open this page in Safari, tap Share, then Add to Home Screen.'),
+  h('li', {}, h('b', {}, 'Android: '), 'open this page in Chrome, tap the menu, then Add to Home screen or Install app.')));
+
+// ---------- rooms ----------
+async function createRoom() {
+  for (let tries = 0; tries < 6; tries++) {
+    const code = G.makeCode();
+    try {
+      if (db.kind === 'practice' && await db.get(`rooms/${code}/meta`)) continue;
+      await db.update({
+        [`index/${code}`]: db.serverTime(),
+        [`rooms/${code}/meta`]: { host: db.uid, phase: 'lobby', round: 0, settings: { pack: 'family', pace: 'normal' } },
+        [`rooms/${code}/players/${db.uid}`]: { name: me.name, face: me.face, joined: db.now(), online: true },
+      });
+      db.tidy(code).catch((e) => console.warn('tidy', e));
+      enter(code);
+      return;
+    } catch (e) { console.warn('room code not available', e); }
+  }
+  throw new Error('Could not start a room. Check your connection and try again.');
+}
+async function joinRoom(raw) {
+  const code = G.cleanCode(raw);
+  if (code.length !== 4) throw new Error('Room codes are 4 letters.');
+  const [meta, players] = await Promise.all([db.get(`rooms/${code}/meta`), db.get(`rooms/${code}/players`)]);
+  if (!meta || !players) throw new Error(`There is no room called ${code}. Check the code with your host.`);
+  const mine = players[db.uid];
+  if (!mine && Object.keys(players).length >= G.MAX_PLAYERS) throw new Error(`That room is full (${G.MAX_PLAYERS} players).`);
+  const taken = Object.entries(players).filter(([id]) => id !== db.uid).map(([, p]) => p.name);
+  await db.update({
+    [`rooms/${code}/players/${db.uid}`]: { name: G.uniqueName(me.name, taken), face: me.face, joined: mine?.joined ?? db.now(), online: true },
+  });
+  enter(code);
+}
+function enter(code) {
+  S = { code, offs: [], sent: {}, awaySince: {}, fxSeen: {} };
+  const mine = S;
+  box.set('last', { code, at: Date.now() });
+  const watch = (name, after) => S.offs.push(db.on(room(name), (v) => {
+    if (S !== mine) return;
+    S[name] = v;
+    after?.(v);
+    render();
+  }));
+  watch('players', (v) => {
+    if (v?.[db.uid]) S.joined = true;
+    else if (S.joined) exitRoom('You are no longer in that room.');
+  });
+  watch('meta', (v) => { if (!v && S.joined) exitRoom('That room has closed.'); });
+  watch('done');
+  watch('votes');
+  watch('fx', floatReactions);
+  S.stopPresence = db.presence(room(`players/${db.uid}/online`));
+  render();
+}
+function exitRoom(message) {
+  S.offs?.forEach((off) => off());
+  S.stopPresence?.().catch(() => {});
+  S = {};
+  box.del('last');
+  if (message) toast(message);
+  render();
+}
+async function leaveRoom() {
+  const { code, players = {}, meta } = S;
+  const others = Object.keys(players).filter((id) => id !== db.uid).sort(byJoined(players));
+  S.offs.forEach((off) => off());
+  S.offs = [];
+  try {
+    await S.stopPresence?.();
+    if (!others.length) await db.update({ [`rooms/${code}`]: null, [`index/${code}`]: null });
+    else {
+      if (meta?.host === db.uid) {
+        const heir = others.find((id) => players[id].online) ?? others[0];
+        await db.tx(`rooms/${code}/meta`, (m) => ({ ...m, host: heir }));
+      }
+      await db.update({ [`rooms/${code}/players/${db.uid}`]: null });
+    }
+  } catch (e) { console.warn('leave', e); }
+  exitRoom();
+}
+const askLeave = () => dialog('Leave this room?', h('p', {}, 'The others can carry on without you.'), [['Leave room', leaveRoom, 'btn']]);
+
+async function startRound() {
+  if (S.starting) return;
+  S.starting = true;
+  try {
+    const { round, phase } = S.meta;
+    if (!G.startRound(S.meta, S.players, 0)) { toast(`You need at least ${G.MIN_PLAYERS} players online.`); return; }
+    // Nobody writes pages between rounds, so this is the safe moment to clear the last one.
+    if (round) await db.update({ [room('entries')]: null, [room('done')]: null, [room('votes')]: null });
+    await db.tx(room('meta'), (m) => (m.round === round && m.phase === phase ? G.startRound(m, S.players, db.now()) : undefined));
+  } catch (e) {
+    console.warn(e);
+    toast('Could not start the round. Try again.');
+  } finally { S.starting = false; }
+}
+
+// ---------- playing a turn ----------
+async function submit(entry, round = S.meta.round, step = S.meta.step) {
+  const chain = G.chainFor(myIndex(), step, order().length);
+  const paths = [room(`entries/${round}/${chain}/${step}`), room(`done/${round}/${step}/${db.uid}`)];
+  S.sent[`${round}:${step}`] = true;
+  box.del('draft');
+  render();
+  try {
+    await db.update({ [paths[0]]: { by: db.uid, ...entry }, [paths[1]]: true });
+  } catch (e) { console.warn('page was already filled', e); }
+}
+async function fillMissing(id) {
+  const { round, step, settings } = S.meta;
+  const type = G.typeOf(step);
+  const chain = G.chainFor(order().indexOf(id), step, order().length);
+  const strip = room(`entries/${round}/${chain}`);
+  const donePath = room(`done/${round}/${step}/${id}`);
+  const entry = { by: id, type, missing: true };
+  try {
+    if (type === 'phrase') [entry.text] = pickPhrases(settings.pack, 1);
+    if (type === 'guess') {
+      const pages = Object.values(await db.get(strip) ?? {}).filter((p) => p?.text);
+      entry.text = pages.at(-1)?.text ?? 'A mystery';
+    }
+    await db.update({ [`${strip}/${step}`]: entry, [donePath]: true });
+  } catch { /* they handed it in just in time, or someone else filled it first */ }
+}
+function skipMe() {
+  S.sent[turnKey()] = true;
+  fillMissing(db.uid);
+  render();
+}
+
+let advancing = null;
+// Every phone checks this, so the game carries on even if the host's phone is locked.
+function maybeAdvance() {
+  const m = S.meta;
+  if (!m || m.phase !== 'play' || myIndex() < 0 || advancing === turnKey() || !order().every(isDone)) return;
+  advancing = turnKey();
+  const { round, step } = m;
+  db.tx(room('meta'), (v) => G.nextStep(v, round, step, db.now()))
+    .catch((e) => console.warn('advance', e)).finally(() => { advancing = null; });
+}
+
+function tick() {
+  const m = S.meta;
+  if (!m || !S.players) { bar.hidden = true; return; }
+  const now = db.now();
+  for (const id of new Set([...order(), m.host])) {
+    if (S.players[id]?.online) delete S.awaySince[id];
+    else S.awaySince[id] ??= now;
+  }
+  // If the host vanishes, the longest-standing player still here takes over.
+  if (now - (S.awaySince[m.host] ?? now) > HOST_AWAY) {
+    const heir = Object.keys(S.players).filter((id) => S.players[id].online).sort(byJoined(S.players))[0];
+    if (heir === db.uid) {
+      const old = m.host;
+      S.awaySince[old] = now;
+      db.tx(room('meta'), (v) => (v.host === old ? { ...v, host: db.uid } : undefined)).catch(() => {});
+    }
+  }
+  const timed = m.phase === 'play' && m.deadline > 0;
+  bar.hidden = !timed;
+  if (timed) {
+    const left = Math.max(0, m.deadline - now);
+    const secs = Math.ceil(left / 1000);
+    bar.style.setProperty('--left', Math.min(1, left / (G.PACE[m.settings.pace][G.typeOf(m.step)] * 1000)));
+    bar.classList.toggle('hurry', secs <= 10);
+    if (bar.firstElementChild.textContent !== String(secs)) bar.firstElementChild.textContent = secs;
+    if (!left && screen.expire && !S.sent[turnKey()]) screen.expire();
+  }
+  if (m.phase === 'play' && myIndex() >= 0 && now - (S.lastFill ?? 0) > 2000) {
+    const late = order().filter((id) => !isDone(id) && (
+      (timed && now > m.deadline + GRACE + myIndex() * 200) || now - (S.awaySince[id] ?? now) > AWAY));
+    if (late.length) { S.lastFill = now; late.forEach(fillMissing); }
+  }
+  maybeAdvance();
+}
+
+// ---------- screens ----------
+function viewKey() {
+  if (!S.code) return 'home';
+  const m = S.meta;
+  if (!m || !S.players) return 'loading';
+  if (m.phase === 'lobby') return 'lobby';
+  if (m.phase === 'scores') return `scores:${m.round}`;
+  if (m.phase === 'reveal') return `reveal:${m.round}:${m.reveal.chain}`;
+  if (myIndex() < 0) return `watch:${m.round}`;
+  return `${isDone(db.uid) || S.sent[turnKey()] ? 'wait' : G.typeOf(m.step)}:${turnKey()}`;
+}
+// A screen is built once per turn and then only updated, so typing and drawing are never interrupted.
+function render() {
+  const key = viewKey();
+  if (key !== screen.key) {
+    const [kind] = key.split(':');
+    screen = { key, ...SCREENS[kind]() };
+    document.body.dataset.screen = kind;
+    document.querySelector('meta[name=theme-color]').content = getComputedStyle(document.body).backgroundColor;
+    app.replaceChildren(screen.el);
+    scrollTo(0, 0);
+    if (['draw', 'guess'].includes(kind)) navigator.vibrate?.(60);
+    keepAwake();
+  }
+  screen.update?.();
+  maybeAdvance();
+}
+
+const topBar = (title, note) => h('header', { class: 'top' },
+  h('div', {}, h('h1', {}, title), note && h('p', { class: 'note' }, note)),
+  button('Menu', () => dialog(`Room ${S.code}`, h('p', {}, `Hosted by ${nameOf(S.meta?.host)}.`),
+    [['How to play', howTo, 'btn quiet'], ['Leave room', askLeave, 'btn quiet']]), 'btn small quiet'));
+const personRow = (id, extra) => h('li', { class: S.players?.[id]?.online ? null : 'away' },
+  face(faceOf(id)), h('span', { class: 'who' }, nameOf(id)), extra);
+
+// Runs fn only when the values it depends on have changed.
+function whenChanged(deps, fn) {
+  let last;
+  return () => {
+    const now = JSON.stringify(deps());
+    if (now === last) return;
+    last = now;
+    fn();
+  };
+}
+
+const SCREENS = {
+  loading: () => ({ el: h('section', { class: 'middle' }, logo(), h('p', { role: 'status' }, 'Connecting...')) }),
+
+  home() {
+    const linked = G.cleanCode(query.get('r') ?? '');
+    const error = h('p', { class: 'error', role: 'alert' });
+    const faceBtn = h('button', {
+      type: 'button', class: 'face-btn', 'aria-label': 'Change your face',
+      onclick: () => {
+        me.face = Math.floor(Math.random() * FACES);
+        box.set('face', me.face);
+        faceBtn.replaceChildren(face(me.face));
+      },
+    }, face(me.face));
+    const name = h('input', { id: 'name', maxlength: 14, autocomplete: 'nickname', enterkeyhint: 'done', value: me.name, placeholder: 'Name or nickname' });
+    const code = h('input', { id: 'code', class: 'code-input', maxlength: 8, autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', enterkeyhint: 'go', value: linked, placeholder: 'BCDF' });
+    let busy = false;
+    const go = (fn) => async () => {
+      if (busy) return;
+      error.textContent = '';
+      me.name = name.value.trim().replace(/\s+/g, ' ').slice(0, 14);
+      if (!me.name) {
+        error.textContent = 'Add your name first, so people know who to blame.';
+        name.focus();
+        return;
+      }
+      box.set('name', me.name);
+      box.set('face', me.face);
+      busy = true;
+      el.setAttribute('aria-busy', 'true');
+      try { await fn(); } catch (e) { error.textContent = e.message || 'Something went wrong. Try again.'; }
+      busy = false;
+      el.removeAttribute('aria-busy');
+    };
+    const join = go(() => joinRoom(code.value));
+    const joinForm = h('form', { class: 'field', onsubmit: (e) => { e.preventDefault(); join(); } },
+      h('label', { for: 'code' }, 'Room code'),
+      h('div', { class: 'row' }, code, h('button', { class: linked ? 'btn' : 'btn quiet' }, 'Join')));
+    const start = button('Start a room', go(createRoom), linked ? 'btn quiet' : 'btn');
+    const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+    const el = h('section', { class: 'home' }, logo(),
+      h('p', { class: 'lead' }, 'Draw it badly. Pass it on. Argue about it later.'),
+      h('div', { class: 'sheet stack' },
+        h('div', { class: 'field' }, h('label', { for: 'name' }, 'Your name'), h('div', { class: 'row' }, faceBtn, name)),
+        linked ? [joinForm, start] : [start, joinForm], error),
+      h('div', { class: 'links' }, button('How to play', howTo, 'link'),
+        !standalone && button('Add to home screen', () => {
+          if (installPrompt) { installPrompt.prompt(); installPrompt = null; } else installHelp();
+        }, 'link')),
+      db.kind === 'practice' && h('p', { class: 'note' }, 'Practice mode: online play is not connected yet, so only tabs in this browser can join.'));
+    return { el };
+  },
+
+  lobby() {
+    const link = `${location.origin}${location.pathname}?r=${S.code}`;
+    const m = qrMatrix(link);
+    const qr = m && s('svg', { viewBox: `-3 -3 ${m.length + 6} ${m.length + 6}`, class: 'qr', role: 'img', 'aria-label': 'QR code to join this room', 'shape-rendering': 'crispEdges' },
+      s('path', { d: m.flatMap((r, y) => r.map((on, x) => (on ? `M${x} ${y}h1v1h-1z` : ''))).join('') }));
+    const share = async () => {
+      try {
+        if (navigator.share) await navigator.share({ title: "That's Not a Horse", text: `Join my That's Not a Horse room: ${S.code}`, url: link });
+        else { await navigator.clipboard.writeText(link); toast('Link copied.'); }
+      } catch (e) { if (e.name !== 'AbortError') toast(`Share this code instead: ${S.code}`); }
+    };
+    const list = h('ul', { class: 'people' });
+    const count = h('h2', {});
+    const controls = h('div', {});
+    const action = h('div', { class: 'go' });
+    const setting = (k) => (v) => db.tx(room('meta'), (x) => ({ ...x, settings: { ...x.settings, [k]: v } }))
+      .catch(() => toast('That setting did not save.'));
+    const remove = (id) => db.update({ [room(`players/${id}`)]: null }).catch(() => toast('Could not remove them.'));
+    return {
+      el: h('section', { class: 'stack' }, topBar('Get everyone in'),
+        h('div', { class: 'sheet ticket' },
+          h('div', {}, h('p', { class: 'note' }, 'Room code'), h('p', { class: 'code' }, S.code), button('Share link', share, 'btn small')), qr),
+        h('div', { class: 'sheet' }, count, list), controls, action),
+      update: whenChanged(() => [S.players, S.meta.settings, S.meta.host], () => {
+        const ids = Object.keys(S.players).sort(byJoined(S.players));
+        const online = ids.filter((id) => S.players[id].online).length;
+        const short = G.MIN_PLAYERS - online;
+        count.textContent = `${online} ${online === 1 ? 'player' : 'players'} here`;
+        list.replaceChildren(...ids.map((id) => personRow(id, [
+          id === S.meta.host && h('span', { class: 'tag' }, 'Host'),
+          !S.players[id].online && h('span', { class: 'tag' }, 'Away'),
+          isHost() && id !== db.uid && button('Remove', () => remove(id), 'link', { 'aria-label': `Remove ${S.players[id].name}` })])));
+        const focused = controls.contains(document.activeElement) ? document.activeElement.value : null;
+        controls.replaceChildren(
+          h('div', { class: 'sheet stack' },
+            choice('Phrases', Object.entries(PACKS).map(([id, p]) => [id, p.label]), S.meta.settings.pack, isHost() && setting('pack')),
+            choice('Pace', Object.entries(G.PACE).map(([id, p]) => [id, p.label]), S.meta.settings.pace, isHost() && setting('pace'))));
+        action.replaceChildren(isHost()
+            ? button(short > 0 ? `Waiting for ${short} more` : 'Start the game', startRound, 'btn', { disabled: short > 0 })
+            : h('p', { class: 'status', role: 'status' }, `Waiting for ${nameOf(S.meta.host)} to start.`));
+        if (focused) controls.querySelector(`input[value="${CSS.escape(focused)}"]`)?.focus();
+      }),
+    };
+  },
+
+  phrase() {
+    const seen = new Set(box.get('seen', []));
+    const list = h('div', { class: 'stack' });
+    const own = h('input', { id: 'own', maxlength: 60, placeholder: 'Something you can draw', autocomplete: 'off', enterkeyhint: 'done' });
+    const use = (text) => submit({ type: 'phrase', text });
+    let options;
+    const deal = () => {
+      options = pickPhrases(S.meta.settings.pack, 3, seen);
+      options.forEach((p) => seen.add(p));
+      box.set('seen', [...seen].slice(-60));
+      list.replaceChildren(...options.map((p) => button(p, () => use(p), 'sheet pick')));
+    };
+    deal();
+    return {
+      el: h('section', { class: 'stack' }, topBar('Pick a phrase', 'Keep it secret until the end.'), list,
+        button('Deal me three more', deal, 'btn quiet'),
+        h('form', { class: 'field', onsubmit: (e) => { e.preventDefault(); const t = own.value.trim(); if (t) use(t); else own.focus(); } },
+          h('label', { for: 'own' }, 'Or write your own'),
+          h('div', { class: 'row' }, own, h('button', { class: 'btn' }, 'Use it')))),
+      expire: () => use(own.value.trim() || options[0]),
+    };
+  },
+
+  draw() {
+    const { round, step } = S.meta;
+    const chain = G.chainFor(myIndex(), step, order().length);
+    const key = `${S.code}:${round}:${step}`;
+    const phrase = h('p', { class: 'phrase', 'aria-live': 'polite' }, '...');
+    db.get(room(`entries/${round}/${chain}/${step - 1}`))
+      .then((e) => { phrase.textContent = e?.text ?? 'Draw anything you like'; })
+      .catch(() => { phrase.textContent = 'Could not load the phrase. Draw anything you like.'; });
+    const canvas = h('canvas', { class: 'page', role: 'img', 'aria-label': 'Drawing page' });
+    const hint = h('p', { class: 'note', role: 'status' });
+    const undo = button('Undo', () => pad.undo(), 'btn small quiet');
+    const clear = button('Clear', () => pad.clear(), 'btn small quiet');
+    const done = button('Hand it in', () => submit({ type: 'draw', art: pad.art() }, round, step), 'btn');
+    const draft = box.get('draft');
+    let pad = null;
+    pad = createPad(canvas, {
+      strokes: draft?.key === key ? decode(draft.art) : [],
+      onChange({ count, full }) {
+        for (const b of [undo, clear, done]) b.disabled = !count;
+        hint.textContent = full ? 'The page is full. Undo something to keep drawing.' : '';
+        if (pad) box.set('draft', { key, art: pad.art() }); // survives the phone closing the app
+      },
+    });
+    const radios = (name, label, items, checked, pick, inner) => h('div', { class: name, role: 'radiogroup', 'aria-label': label },
+      items.map((it, i) => h('label', { title: it[0] },
+        h('input', { type: 'radio', name, checked: i === checked, 'aria-label': it[0], onchange: () => pick(i) }), inner(it, i))));
+    return {
+      el: h('section', { class: 'turn' }, topBar('Draw this'), phrase, canvas,
+        radios('inks', 'Colour', INKS, 0, pad.setInk, ([, c], i) => h('span', { class: i === ERASER ? 'eraser' : null, style: `--c:${c}` }, i === ERASER && 'Rub')),
+        h('div', { class: 'tools' }, radios('nibs', 'Pen size', NIBS, 1, pad.setNib, ([, w]) => h('span', { style: `--w:${6 + w / 2.4}px` })), undo, clear),
+        hint, done),
+      expire() { const art = pad.art(); if (art) submit({ type: 'draw', art }, round, step); else skipMe(); },
+    };
+  },
+
+  guess() {
+    const { round, step } = S.meta;
+    const chain = G.chainFor(myIndex(), step, order().length);
+    const canvas = h('canvas', { class: 'page', width: 1000, height: 1000, role: 'img', 'aria-label': 'The drawing you were passed' });
+    const hint = h('p', { class: 'note', role: 'status' });
+    db.get(room(`entries/${round}/${chain}/${step - 1}`)).then((e) => {
+      const strokes = decode(e?.art);
+      paint(canvas, strokes);
+      if (!strokes.length) hint.textContent = `${nameOf(e?.by)} handed in a blank page. Make something up.`;
+    }).catch(() => { hint.textContent = 'The drawing did not load. Make something up.'; });
+    const input = h('input', { id: 'guess', maxlength: 60, autocomplete: 'off', enterkeyhint: 'send', placeholder: 'It looks like...' });
+    const send = () => { const text = input.value.trim(); if (text) submit({ type: 'guess', text }, round, step); else input.focus(); };
+    return {
+      el: h('section', { class: 'turn' }, topBar('What is this?'), canvas, hint,
+        h('form', { class: 'field', onsubmit: (e) => { e.preventDefault(); send(); } },
+          h('label', { for: 'guess' }, 'Your guess'),
+          h('div', { class: 'row' }, input, h('button', { class: 'btn' }, 'Send')))),
+      expire() { if (input.value.trim()) send(); else skipMe(); },
+    };
+  },
+
+  wait() {
+    const list = h('ul', { class: 'people' });
+    const status = h('p', { class: 'lead', role: 'status' });
+    const extra = h('div', {});
+    const left = () => order().filter((id) => !isDone(id) && id !== db.uid);
+    const skip = () => left().forEach(fillMissing);
+    return {
+      el: h('section', { class: 'stack' }, topBar('Handed in'), status, h('div', { class: 'sheet' }, list), extra),
+      update: whenChanged(() => [left(), order().map((id) => !!S.players[id]?.online), isHost()], () => {
+        const waiting = left();
+        status.textContent = waiting.length ? `Waiting for ${waiting.length === 1 ? nameOf(waiting[0]) : `${waiting.length} more`}.` : 'Passing the strips on.';
+        list.replaceChildren(...order().map((id) => personRow(id, h('span', { class: 'tag' },
+          !waiting.includes(id) ? 'Done' : S.players[id]?.online ? 'Still going' : 'Away'))));
+        extra.replaceChildren(...real([isHost() && waiting.length > 0 && button('Carry on without them', () => dialog('Skip the players still going?',
+          h('p', {}, 'Their page is filled in automatically and the strips move on.'), [['Skip them', skip, 'btn']]), 'btn quiet wide')]));
+      }),
+    };
+  },
+
+  watch: () => ({
+    el: h('section', { class: 'stack' }, topBar('Round in progress'),
+      h('p', { class: 'lead' }, 'You are in for the next one. Stay here and you can watch the strips unfold.')),
+  }),
+
+  reveal() {
+    const { round, turns, reveal: { chain } } = S.meta;
+    const n = order().length;
+    const owner = order()[chain];
+    let pages = null;
+    let shown = -1;
+    let failed = false;
+    const load = () => {
+      failed = false;
+      return db.get(room(`entries/${round}/${chain}`)).then((v) => { pages = v ?? {}; }).catch(() => { failed = true; }).then(render);
+    };
+    const strip = h('ol', { class: 'strip' });
+    const foot = h('div', { class: 'stack' });
+    const verdict = h('p', { class: 'verdict', role: 'status' });
+    const authorAt = (step) => order()[G.authorOf(chain, step, n)];
+    const mayVote = (step) => step > 0 && myIndex() >= 0 && !pages[step]?.missing && authorAt(step) !== db.uid;
+    const vote = (step) => db.update({ [room(`votes/${round}/${chain}/${db.uid}`)]: step })
+      .catch(() => toast('Your sticker did not stick. Try again.'));
+    const next = (from) => db.tx(room('meta'), (m) => G.nextReveal(m, round, chain, from, S.votes?.[round]))
+      .catch(() => toast('Could not turn the page. Try again.'));
+    const react = (e) => {
+      S.fxN = (S.fxN ?? Date.now()) + 1;
+      db.update({ [room(`fx/${db.uid}`)]: { e, n: S.fxN } }).catch(() => {});
+    };
+    const addPage = (step, animate) => {
+      const e = pages[step] ?? { missing: true };
+      const type = G.typeOf(step);
+      const by = authorAt(step);
+      const who = `${nameOf(by)} ${{ phrase: 'started with', draw: 'drew', guess: 'guessed' }[type]}`;
+      let body;
+      if (type === 'draw') {
+        const strokes = decode(e.art);
+        if (!strokes.length) body = h('p', { class: 'blank' }, 'Nothing at all');
+        else {
+          body = h('canvas', { width: 1000, height: 1000, role: 'img', 'aria-label': `${nameOf(by)}'s drawing` });
+          if (animate) setTimeout(() => replay(body, strokes), 400);
+          else paint(body, strokes);
+        }
+      } else body = h('p', { class: 'says' }, e.text ?? '...');
+      strip.append(h('li', { class: animate ? 'fold' : null, 'data-step': step },
+        h('p', { class: 'by' }, face(faceOf(by)), who, e.missing && type !== 'draw' && ' (ran out of time)'), body));
+    };
+    const updateFoot = whenChanged(() => [shown, S.votes?.[round]?.[chain], isHost()], () => {
+      const finished = shown === turns;
+      const votes = S.votes?.[round]?.[chain] ?? {};
+      const mine = votes[db.uid];
+      if (finished) {
+        const [first, last] = [pages[0]?.text ?? '...', pages[turns]?.text ?? '...'];
+        verdict.textContent = G.survived(first, last) ? 'It survived! The phrase made it all the way.' : `"${first}" became "${last}"`;
+        for (const li of strip.children) {
+          const step = Number(li.dataset.step);
+          li.querySelector('.sticker')?.remove();
+          if (mayVote(step)) {
+            li.append(button(mine === step ? 'Your sticker is here' : 'Give my sticker', () => vote(step),
+              `sticker${mine === step ? ' on' : ''}`, { 'aria-pressed': String(mine === step) }));
+          }
+        }
+      }
+      const label = !finished ? 'Unfold the next page' : chain < n - 1 ? `Open ${nameOf(order()[chain + 1])}'s strip` : 'See who won';
+      const from = shown;
+      foot.replaceChildren(...real([
+        finished && h('p', { class: 'note', role: 'status' },
+          `${Object.keys(votes).length} of ${n} stickers given.${mine || myIndex() < 0 ? '' : ' Pick your favourite page.'}`),
+        owner === db.uid || isHost() ? button(label, () => next(from))
+          : h('p', { class: 'status' }, finished ? `${nameOf(owner)} opens the next one.` : `${nameOf(owner)} is unfolding this strip.`)]));
+    });
+    load();
+    return {
+      el: h('section', { class: 'stack reveal' }, topBar(`${nameOf(owner)}'s strip`, `Strip ${chain + 1} of ${n}`), strip, verdict,
+        h('div', { class: 'dock' }, foot,
+          h('div', { class: 'reactions' }, REACTIONS.map((r, i) => button(r, () => react(i), 'react', { 'aria-label': `React ${r}` }))))),
+      update() {
+        if (failed) { foot.replaceChildren(button('This strip did not load. Try again', load)); return; }
+        if (!pages) return;
+        const target = S.meta.reveal.shown;
+        let turned = false;
+        if (shown < target) {
+          const catchUp = shown < 0 && target > 0;
+          while (shown < target) { shown++; addPage(shown, !catchUp); }
+          turned = true;
+        }
+        updateFoot();
+        if (turned && shown) {
+          // At the end, stop where the last sticker button and the verdict clear the bottom bar.
+          const [stop, block] = shown === turns ? [verdict, 'end'] : [strip.lastElementChild, 'center'];
+          requestAnimationFrame(() => stop.scrollIntoView({ block, behavior: calm() ? 'auto' : 'smooth' }));
+        }
+      },
+    };
+  },
+
+  scores() {
+    const round = G.tally(S.votes?.[S.meta.round], order());
+    const totals = S.meta.totals ?? {};
+    const ids = [...new Set([...order(), ...Object.keys(totals).filter((id) => S.players[id])])]
+      .sort((a, b) => (totals[b] ?? 0) - (totals[a] ?? 0));
+    const top = totals[ids[0]] ?? 0;
+    const winners = top ? ids.filter((id) => totals[id] === top).map(nameOf) : [];
+    const title = !top ? 'No stickers given' : winners.length > 1 ? 'It is a tie' : `${winners[0]} is winning`;
+    const foot = h('div', { class: 'stack' });
+    const settings = () => db.tx(room('meta'), (m) => (m.phase === 'scores' ? { ...m, phase: 'lobby' } : undefined)).catch(() => {});
+    return {
+      el: h('section', { class: 'stack' }, topBar(title, `After round ${S.meta.round}`),
+        h('ol', { class: 'sheet people scores' }, ids.map((id) => personRow(id, [
+          round[id] && h('span', { class: 'tag' }, `+${round[id]} this round`), h('b', {}, String(totals[id] ?? 0))]))), foot),
+      update: whenChanged(() => [S.meta.host], () => foot.replaceChildren(...(isHost()
+        ? [button('Play another round', startRound), button('Change settings', settings, 'btn quiet')]
+        : [h('p', { class: 'status' }, `Waiting for ${nameOf(S.meta.host)} to start the next round.`)]))),
+    };
+  },
+};
+
+function floatReactions(fx) {
+  const first = !S.fxReady;
+  S.fxReady = true;
+  for (const [id, r] of Object.entries(fx ?? {})) {
+    if (S.fxSeen[id] === r.n) continue;
+    S.fxSeen[id] = r.n;
+    if (first || !REACTIONS[r.e] || S.meta?.phase !== 'reveal') continue;
+    const el = h('div', { class: 'float', style: `left:${10 + Math.random() * 70}%`, 'aria-hidden': 'true' }, REACTIONS[r.e], h('small', {}, nameOf(id)));
+    document.body.append(el);
+    setTimeout(() => el.remove(), 2200);
+  }
+}
+
+let lock = null;
+async function keepAwake() {
+  const want = S.meta && S.meta.phase !== 'lobby' && !document.hidden;
+  try {
+    if (want && !lock) {
+      lock = await navigator.wakeLock?.request('screen') ?? null;
+      lock?.addEventListener('release', () => { lock = null; });
+    } else if (!want && lock) await lock.release();
+  } catch { lock = null; }
+}
+
+// ---------- boot ----------
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installPrompt = e; });
+document.addEventListener('visibilitychange', keepAwake);
+navigator.serviceWorker?.register('./sw.js').catch((e) => console.warn('service worker', e));
+
+async function boot() {
+  app.replaceChildren(SCREENS.loading().el);
+  try {
+    const emulator = dev && query.has('emu');
+    const config = emulator ? { apiKey: 'demo', projectId: 'demo-horse', databaseURL: 'https://demo-horse-default-rtdb.firebaseio.com' } : firebaseConfig;
+    const online = config && !(dev && query.has('local'));
+    const { createBackend } = await import(online ? './backend-firebase.js' : './backend-local.js');
+    db = await createBackend({ config, emulator, slot });
+  } catch (e) {
+    console.error(e);
+    app.replaceChildren(h('section', { class: 'middle' }, logo(),
+      h('p', { class: 'lead' }, navigator.onLine ? 'Could not reach the game server.' : 'You are offline. The game needs a connection to play with others.'),
+      button('Try again', () => location.reload())));
+    return;
+  }
+  const banner = document.getElementById('offline');
+  let offlineTimer;
+  db.onConnection((up) => {
+    clearTimeout(offlineTimer);
+    if (up) banner.hidden = true;
+    else offlineTimer = setTimeout(() => { banner.hidden = false; }, 3000);
+  });
+  setInterval(tick, 250);
+  // Coming back after the phone closed the app: go straight back to the room.
+  const last = box.get('last');
+  const linked = G.cleanCode(query.get('r') ?? '');
+  if (last && me.name && Date.now() - last.at < 3 * 3600000 && (!linked || linked === last.code)) {
+    try {
+      if (await db.get(`rooms/${last.code}/players/${db.uid}`)) { await joinRoom(last.code); return; }
+    } catch (e) { console.warn('rejoin', e); }
+    box.del('last');
+  }
+  render();
+}
+boot();

@@ -1,0 +1,35 @@
+// Tiny element builder. Text always goes in as text, so names and guesses can never inject markup.
+const SVG = 'http://www.w3.org/2000/svg';
+export const real = (kids) => kids.flat(Infinity).filter((c) => c !== null && c !== undefined && c !== false);
+
+function make(el, props, kids) {
+  for (const [k, v] of Object.entries(props ?? {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  el.append(...real(kids));
+  return el;
+}
+export const h = (tag, props, ...kids) => make(document.createElement(tag), props, kids);
+export const s = (tag, props, ...kids) => make(document.createElementNS(SVG, tag), props, kids);
+
+const SKINS = ['#ffd21f', '#ff8fb8', '#7fe0bd', '#9db4ff', '#ffa15c', '#c9a2ff', '#8fdcff', '#d4ee5e'];
+const EYES = [
+  'M14 18v3M26 18v3', 'M11 20q3-5 6 0M23 20q3-5 6 0', 'M12 17l5 5M17 17l-5 5M23 17l5 5M28 17l-5 5',
+  'M11 19h6M23 19h6', 'M14 16a3 3 0 1 0 .1 0M26 18v3',
+];
+const MOUTHS = [
+  'M12 27q8 8 16 0', 'M13 29h14', 'M13 31q7-7 14 0', 'M20 26a3.5 3.5 0 1 0 .1 0', 'M12 29q4-4 8 0t8 0',
+];
+export const FACES = SKINS.length * EYES.length * MOUTHS.length;
+
+// A doodled face chosen by number. Decorative: the name is always written next to it.
+export function face(n) {
+  const i = Math.abs(Math.trunc(Number(n) || 0)) % FACES;
+  const eyes = EYES[Math.floor(i / SKINS.length) % EYES.length];
+  const mouth = MOUTHS[Math.floor(i / (SKINS.length * EYES.length))];
+  return s('svg', { viewBox: '0 0 40 40', class: 'face', 'aria-hidden': 'true' },
+    s('path', { d: 'M20 3C31 2 38 10 37 21S29 38 19 37 2 29 3 19 10 4 20 3z', fill: SKINS[i % SKINS.length] }),
+    s('path', { d: eyes + mouth, fill: 'none', stroke: '#1c1433', 'stroke-width': 2.6, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+}

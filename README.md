@@ -1,0 +1,60 @@
+# That's Not a Horse
+
+A party drawing game for 3 to 12 phones. Pick a secret phrase, draw it, pass it on, guess what you were
+passed, and unfold the results together. It installs on iPhone and Android from the browser.
+
+Plain HTML, CSS and JavaScript with no build step. The name, artwork, code and phrases are original.
+
+## 1. Turn on multiplayer (Firebase, free plan)
+
+1. Go to https://console.firebase.google.com and choose **Create a project**. Analytics is not needed.
+2. Open **Authentication**, choose **Get started**, then enable **Anonymous** under Sign-in method.
+   Players never see a login.
+3. Open **Realtime Database** (not Firestore), choose **Create database**, pick the region nearest your
+   players, and start in **locked mode**.
+4. On the database's **Rules** tab, replace everything with the contents of `database.rules.json` and publish.
+5. Open **Project settings**, add a **Web app**, and copy the `firebaseConfig` object it shows you.
+   Paste it into `js/config.js`:
+
+```js
+export const firebaseConfig = {
+  apiKey: '...',
+  authDomain: '...',
+  databaseURL: 'https://...',
+  projectId: '...',
+  appId: '...',
+};
+```
+
+`databaseURL` must be there. If it is missing, create the database first and copy the config again.
+These values are public by design. The rules from step 4 are what protect the data.
+
+The free plan allows 100 phones connected at once. Check the Firebase pricing page for current limits.
+
+## 2. Publish on GitHub Pages
+
+Push this folder to a GitHub repository, then open **Settings > Pages**, choose **Deploy from a branch**,
+and pick `main` and `/ (root)`. The game appears at `https://YOUR-NAME.github.io/REPOSITORY/`.
+
+## 3. Install on phones
+
+- **iPhone:** open the link in Safari, tap Share, then Add to Home Screen.
+- **Android:** open the link in Chrome, tap the menu, then Install app or Add to Home screen.
+
+Installing is optional. Scanning the room's QR code plays straight in the browser.
+
+## Changing the phrases
+
+Edit `js/prompts.js`. Each line is one phrase, up to 60 characters.
+
+## Testing on one computer
+
+`node dev/serve.mjs`, then open http://localhost:8123/dev/table.html for four phones on one page.
+Use `?n=3` to change how many. Type `await bot.play()` in the browser console to watch a whole match.
+
+`node --test tests/game.test.mjs` checks the game rules. To check the database rules with the Firebase tools
+(version 15 and later needs Java 21):
+
+```
+firebase emulators:exec --project demo-horse "node --test tests/rules.test.mjs"
+```

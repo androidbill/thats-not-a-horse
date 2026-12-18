@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>That's Not a Horse: test table</title>
+<style>
+  body { margin: 0; padding: 12px; background: #26222f; display: flex; flex-wrap: wrap; gap: 12px; }
+  iframe { width: 375px; height: 720px; border: 0; border-radius: 20px; background: #fff; }
+</style>
+</head>
+<body>
+<script>
+  // Several phones on one page. ?n=3 sets how many, ?emu=1 uses the Firebase emulator, otherwise practice mode.
+  const q = new URLSearchParams(location.search);
+  const mode = q.has('emu') ? 'emu=1' : 'local=1';
+  for (let i = 1; i <= Number(q.get('n') || 4); i++) {
+    const f = document.createElement('iframe');
+    f.title = `Phone ${i}`;
+    f.src = `../?${mode}&p=${i}`;
+    document.body.append(f);
+  }
+</script>
+<script type="module">import * as bot from './bot.js'; window.bot = bot;</script>
+</body>
+</html>

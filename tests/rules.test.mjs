@@ -1,0 +1,85 @@
+// Checks database.rules.json against the real Firebase emulators:
+//   firebase emulators:exec --project demo-horse "node --test tests/rules.test.mjs"
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+const AUTH = 'http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo';
+const DB = 'http://127.0.0.1:9000';
+const NS = 'demo-horse-default-rtdb';
+const signUp = async () => {
+  const r = await (await fetch(AUTH, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"returnSecureToken":true}' })).json();
+  return { uid: r.localId, token: r.idToken };
+};
+const call = async (who, method, path, body, extra = '') => {
+  const auth = who === 'admin' ? '' : who ? `&auth=${who.token}` : '';
+  const r = await fetch(`${DB}/${path}.json?ns=${NS}${auth}${extra}`, {
+    method, body: body === undefined ? undefined : JSON.stringify(body),
+    headers: who === 'admin' ? { authorization: 'Bearer owner' } : {},
+  });
+  return { ok: r.ok, status: r.status, data: await r.json() };
+};
+const yes = async (p, why) => { const r = await p; assert.ok(r.ok, `${why}: ${r.status} ${JSON.stringify(r.data)}`); return r.data; };
+const no = async (p, why) => { const r = await p; assert.ok(!r.ok, `should be refused: ${why}`); assert.match(JSON.stringify(r.data), /denied|validate/i, why); };
+const now = { '.sv': 'timestamp' };
+const person = (name) => ({ name, face: 1, joined: 1, online: true });
+const meta = (host) => ({ host, phase: 'lobby', round: 0, settings: { pack: 'family', pace: 'normal' } });
+const create = (who, code) => call(who, 'PATCH', '', {
+  [`index/${code}`]: now, [`rooms/${code}/meta`]: meta(who.uid), [`rooms/${code}/players/${who.uid}`]: person('Host'),
+});
+
+test('database rules', async () => {
+  const [host, guest, outsider] = await Promise.all([signUp(), signUp(), signUp()]);
+  await yes(call('admin', 'PUT', '', null), 'reset');
+
+  // Creating and joining
+  await no(call(null, 'PATCH', '', { 'rooms/BCDF/meta': meta('x') }), 'signed-out create');
+  await no(call(host, 'PUT', 'rooms/BCDF/meta', meta(host.uid)), 'room without an index entry');
+  await yes(create(host, 'BCDF'), 'create room');
+  await no(create(outsider, 'BCDF'), 'taking over an existing code');
+  await no(create(host, 'abcd'), 'bad room code');
+  await yes(call(guest, 'GET', 'rooms/BCDF/meta'), 'look up a room to join');
+  await yes(call(guest, 'PUT', `rooms/BCDF/players/${guest.uid}`, person('Guest')), 'join');
+  await no(call(guest, 'PUT', `rooms/ZZZZ/players/${guest.uid}`, person('Guest')), 'join a room that does not exist');
+  await no(call(guest, 'PUT', `rooms/BCDF/players/${guest.uid}/name`, 'x'.repeat(40)), 'huge name');
+  await no(call(outsider, 'PUT', `rooms/BCDF/players/${guest.uid}`, person('Fake')), 'editing someone else');
+
+  // Reading
+  await no(call(outsider, 'GET', 'rooms'), 'list all rooms');
+  await no(call(outsider, 'GET', 'index'), 'list all codes');
+  await no(call(outsider, 'GET', 'rooms/BCDF/entries'), 'non-member reading pages');
+  await no(call(outsider, 'PUT', 'rooms/BCDF/meta', meta(outsider.uid)), 'non-member changing the game');
+  await no(call(outsider, 'DELETE', 'rooms/BCDF'), 'non-member deleting a fresh room');
+
+  // Playing
+  const page = (who, extra = {}) => ({ by: who.uid, type: 'phrase', text: 'A test', ...extra });
+  await yes(call(host, 'PATCH', '', { 'rooms/BCDF/entries/1/0/0': page(host), [`rooms/BCDF/done/1/0/${host.uid}`]: true }), 'hand in a page');
+  await no(call(host, 'PUT', 'rooms/BCDF/entries/1/0/0', page(host, { text: 'Changed' })), 'changing a page later');
+  await no(call(guest, 'PUT', 'rooms/BCDF/entries/1/1/0', page(host)), 'forging a page');
+  await yes(call(guest, 'PUT', 'rooms/BCDF/entries/1/1/0', page(host, { missing: true })), 'filling in for a missing player');
+  await no(call(guest, 'PUT', 'rooms/BCDF/entries/1/2/1', { by: guest.uid, type: 'draw', art: 'x'.repeat(120001) }), 'oversized drawing');
+  await yes(call(guest, 'PUT', `rooms/BCDF/votes/1/0/${guest.uid}`, 1), 'vote');
+  await no(call(guest, 'PUT', `rooms/BCDF/votes/1/0/${host.uid}`, 1), 'voting for someone else');
+  await yes(call(guest, 'PUT', `rooms/BCDF/fx/${guest.uid}`, { e: 1, n: 5 }), 'reaction');
+  await yes(call(host, 'PATCH', '', { 'rooms/BCDF/entries': null, 'rooms/BCDF/done': null, 'rooms/BCDF/votes': null }), 'clear the last round');
+
+  // Leaving and removing
+  await no(call(guest, 'DELETE', `rooms/BCDF/players/${host.uid}`), 'guest removing the host');
+  await yes(call(host, 'DELETE', `rooms/BCDF/players/${guest.uid}`), 'host removing a guest');
+  await no(call(guest, 'PUT', `rooms/BCDF/players/${guest.uid}/online`, true), 'removed phone reappearing on reconnect');
+  await yes(call(host, 'PATCH', '', { 'rooms/BCDF': null, 'index/BCDF': null }), 'last player closing the room');
+
+  // Day-old rooms can be cleared by anyone
+  await yes(create(host, 'GHJK'), 'second room');
+  await yes(call(host, 'PUT', 'days/100/t', now), 'open a day');
+  await no(call(host, 'PUT', 'days/100/t', now), 'reopening a day');
+  await yes(call(host, 'PUT', 'days/100/codes/GHJK', true), 'file a code');
+  await no(call(outsider, 'PUT', 'days/100/codes/GHJK', true), 'filing a room you are not in');
+  await no(call(outsider, 'GET', 'days/100'), 'listing recent codes');
+  await no(call(outsider, 'DELETE', 'days/100'), 'clearing a recent day');
+  const old = Date.now() - 3 * 86400000;
+  await yes(call('admin', 'PATCH', '', { 'days/100/t': old, 'index/GHJK': old }), 'age it');
+  assert.deepEqual((await yes(call(outsider, 'GET', 'days/100'), 'find old rooms')).codes, { GHJK: true });
+  await yes(call(outsider, 'DELETE', 'rooms/GHJK'), 'clear old room');
+  await yes(call(outsider, 'DELETE', 'index/GHJK'), 'clear old code');
+  await yes(call(outsider, 'DELETE', 'days/100'), 'clear old day');
+});
