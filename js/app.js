@@ -79,11 +79,11 @@ const installHelp = () => dialog('Add the game to your phone', h('ul', { class: 
   h('li', {}, h('b', {}, 'Android: '), 'open this page in Chrome, tap the menu, then Add to Home screen or Install app.')));
 
 // ---------- rooms ----------
-async function createRoom() {
-  for (let tries = 0; tries < 6; tries++) {
-    const code = G.makeCode();
+async function createRoom(wanted = null) {
+  for (let tries = 0; tries < (wanted ? 1 : 6); tries++) {
+    const code = wanted ?? G.makeCode();
     try {
-      if (db.kind === 'practice' && await db.get(`rooms/${code}/meta`)) continue;
+      if (db.kind === 'practice' && await db.get(`rooms/${code}/meta`)) { if (wanted) throw new Error('taken'); continue; }
       await db.update({
         [`index/${code}`]: db.serverTime(),
         [`rooms/${code}/meta`]: { host: db.uid, phase: 'lobby', round: 0, settings: { pack: 'family', pace: 'normal', mode: 'classic', custom: '' } },
@@ -95,6 +95,17 @@ async function createRoom() {
     } catch (e) { console.warn('room code not available', e); }
   }
   throw new Error('Could not start a room. Check your connection and try again.');
+}
+// "Our room": a code the group keeps. Rooms are tidied away after a few days, so if it is gone the first
+// person back sets it up again with the same code, and everyone else just joins it.
+async function openOurRoom(code) {
+  if (await db.get(`rooms/${code}/meta`)) return joinRoom(code);
+  try { await createRoom(code); } catch { await joinRoom(code); }
+}
+const ourRoom = () => box.get('friends');
+function toggleOurRoom() {
+  if (ourRoom() === S.code) { box.del('friends'); toast('Forgotten. Your next room will be a new one.'); }
+  else { box.set('friends', S.code); toast(`${S.code} is now your room. It shows on the home screen.`); }
 }
 async function joinRoom(raw) {
   const code = G.cleanCode(raw);
@@ -285,7 +296,7 @@ function render() {
 const topBar = (title, note) => h('header', { class: 'top' },
   h('div', {}, h('h1', {}, title), note && h('p', { class: 'note' }, note)),
   button('Menu', () => dialog(`Room ${S.code}`, h('p', {}, `Hosted by ${nameOf(S.meta?.host)}. Version ${VERSION}.`),
-    [['How to play', howTo, 'btn quiet'], ['Settings', settingsDialog, 'btn quiet'], ['Leave room', askLeave, 'btn quiet']]), 'btn small quiet'));
+    [['How to play', howTo, 'btn quiet'], ['Settings', settingsDialog, 'btn quiet'], [ourRoom() === S.code ? 'Forget our room' : 'Make this our room', toggleOurRoom, 'btn quiet'], ['Leave room', askLeave, 'btn quiet']]), 'btn small quiet'));
 const personRow = (id, extra) => h('li', { class: S.players?.[id]?.online ? null : 'away' },
   face(faceOf(id)), h('span', { class: 'who' }, nameOf(id)), extra);
 
@@ -394,13 +405,16 @@ const SCREENS = {
     const joinForm = h('form', { class: 'field', onsubmit: (e) => { e.preventDefault(); join(); } },
       h('label', { for: 'code' }, 'Room code'),
       h('div', { class: 'row' }, code, h('button', { class: linked ? 'btn' : 'btn quiet' }, 'Join')));
-    const start = button('Start a room', go(createRoom), linked ? 'btn quiet' : 'btn');
+    const start = button('Start a room', go(() => createRoom()), linked || ourRoom() ? 'btn quiet' : 'btn');
+    const ours = ourRoom() && !linked && h('div', { class: 'field' },
+      button(`Our room ${ourRoom()}`, go(() => openOurRoom(ourRoom())), 'btn'),
+      h('p', { class: 'note' }, 'Joins it, or sets it up again with the same code if it has been cleared away.'));
     const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
     const el = h('section', { class: 'home' }, homeBar(), h('div', { class: 'home-main' }, logo(),
       h('p', { class: 'lead' }, 'Draw it badly. Pass it on. Argue about it later.'),
       h('div', { class: 'sheet stack' },
         h('div', { class: 'field' }, h('label', { for: 'name' }, 'Your name'), h('div', { class: 'row' }, faceBtn, name)),
-        linked ? [joinForm, start] : [start, joinForm], error),
+        linked ? [joinForm, start] : [ours, start, joinForm], error),
       h('div', { class: 'links' }, button('How to play', howTo, 'link'),
         !standalone && button('Add to home screen', () => {
           if (installPrompt) installGame(); else installHelp();

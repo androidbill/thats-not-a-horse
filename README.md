@@ -78,3 +78,5 @@ firebase emulators:exec --project demo-horse "node --test tests/rules.test.mjs"
 - **My stats:** rounds, stickers and wins, kept on the phone only.
 
 Sounds are made in the browser, so there are no audio files to host. Settings and stats live in the phone's own storage.
+
+**Our room:** in a room, Menu then "Make this our room" saves its code on that phone. The home screen then shows an "Our room" button. It joins the room, or sets it up again with the same code if it has been cleared away, so the group can keep using one code and old links and QR codes keep working.
