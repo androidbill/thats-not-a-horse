@@ -4,8 +4,9 @@ import { PACKS, pickPhrases } from './prompts.js';
 import { qrMatrix } from './qr.js';
 import { createPad, decode, paint, replay, INKS, NIBS, ERASER } from './pad.js';
 import { h, s, real, face, FACES } from './dom.js';
-import { logo } from './logo.js';
+import { logo, mascot } from './logo.js';
 import { VERSION } from './version.js';
+import { settings as prefs, setSetting, applyTheme, THEMES, sfx, buzz, confetti, funName } from './fx.js';
 
 const query = new URLSearchParams(location.search);
 const dev = ['localhost', '127.0.0.1'].includes(location.hostname);
@@ -176,6 +177,7 @@ async function submit(entry, round = S.meta.round, step = S.meta.step) {
   const chain = G.chainFor(myIndex(), step, order().length);
   const paths = [room(`entries/${round}/${chain}/${step}`), room(`done/${round}/${step}/${db.uid}`)];
   S.sent[`${round}:${step}`] = true;
+  sfx('hand');
   box.del('draft');
   render();
   try {
@@ -271,7 +273,8 @@ function render() {
     document.querySelector('meta[name=theme-color]').content = getComputedStyle(document.body).backgroundColor;
     app.replaceChildren(screen.el);
     scrollTo(0, 0);
-    if (['draw', 'guess'].includes(kind)) navigator.vibrate?.(60);
+    if (['phrase', 'draw', 'guess'].includes(kind)) { sfx('turn'); buzz(60); }
+    if (kind === 'scores') { sfx('win'); buzz([40, 60, 40, 60, 140]); if (S.meta?.totals && Object.values(S.meta.totals).some(Boolean)) confetti(); }
     keepAwake();
   }
   screen.update?.();
@@ -281,7 +284,7 @@ function render() {
 const topBar = (title, note) => h('header', { class: 'top' },
   h('div', {}, h('h1', {}, title), note && h('p', { class: 'note' }, note)),
   button('Menu', () => dialog(`Room ${S.code}`, h('p', {}, `Hosted by ${nameOf(S.meta?.host)}. Version ${VERSION}.`),
-    [['How to play', howTo, 'btn quiet'], ['Leave room', askLeave, 'btn quiet']]), 'btn small quiet'));
+    [['How to play', howTo, 'btn quiet'], ['Settings', settingsDialog, 'btn quiet'], ['Leave room', askLeave, 'btn quiet']]), 'btn small quiet'));
 const personRow = (id, extra) => h('li', { class: S.players?.[id]?.online ? null : 'away' },
   face(faceOf(id)), h('span', { class: 'who' }, nameOf(id)), extra);
 
@@ -312,6 +315,16 @@ async function refreshGame() {
   } catch (e) { console.warn('refresh', e); }
   location.reload();
 }
+function settingsDialog() {
+  const toggle = (key, label) => h('label', { class: 'switch' },
+    h('input', { type: 'checkbox', checked: prefs[key], onchange: (e) => { setSetting(key, e.target.checked); if (key === 'sound') sfx('pop'); else buzz(30); } }),
+    h('span', {}, label));
+  const themes = h('fieldset', { class: 'choice' }, h('legend', {}, 'Theme'),
+    h('div', { class: 'choice-row wrap' }, THEMES.map(([id, name]) => h('label', {},
+      h('input', { type: 'radio', name: 'theme', value: id, checked: prefs.theme === id, onchange: () => { setSetting('theme', id); sfx('pop'); } }),
+      h('span', {}, name)))));
+  dialog('Settings', h('div', { class: 'stack' }, toggle('sound', 'Sound effects'), toggle('vibrate', 'Vibration (Android)'), themes));
+}
 const aboutGame = () => dialog('About', h('div', { class: 'about' },
   h('img', { src: 'icons/icon-192.png', width: 96, height: 96, alt: '' }),
   h('p', { class: 'about-name' }, "That's Not a Horse"),
@@ -320,7 +333,7 @@ const aboutGame = () => dialog('About', h('div', { class: 'about' },
 
 // The top of the home screen: the version on the left, a three-dot menu on the right.
 function homeBar() {
-  const items = [['Refresh', refreshGame], ['Share', shareGame], ['About', aboutGame]];
+  const items = [['Refresh', refreshGame], ['Share', shareGame], ['Settings', settingsDialog], ['About', aboutGame]];
   const list = h('ul', { class: 'popmenu', role: 'menu', hidden: true },
     items.map(([label, fn]) => h('li', { role: 'none' },
       button(label, () => { close(); fn(); }, 'popitem', { role: 'menuitem' }))));
@@ -367,11 +380,7 @@ const SCREENS = {
       if (busy) return;
       error.textContent = '';
       me.name = name.value.trim().replace(/\s+/g, ' ').slice(0, 14);
-      if (!me.name) {
-        error.textContent = 'Add your name first, so people know who to blame.';
-        name.focus();
-        return;
-      }
+      if (!me.name) { me.name = funName(); name.value = me.name; } // no name typed: hand out a silly one
       box.set('name', me.name);
       box.set('face', me.face);
       busy = true;
@@ -564,11 +573,12 @@ const SCREENS = {
     const verdict = h('p', { class: 'verdict', role: 'status' });
     const authorAt = (step) => order()[G.authorOf(chain, step, n)];
     const mayVote = (step) => step > 0 && myIndex() >= 0 && !pages[step]?.missing && authorAt(step) !== db.uid;
-    const vote = (step) => db.update({ [room(`votes/${round}/${chain}/${db.uid}`)]: step })
-      .catch(() => toast('Your sticker did not stick. Try again.'));
+    const vote = (step) => { sfx('pop'); buzz(20); return db.update({ [room(`votes/${round}/${chain}/${db.uid}`)]: step })
+      .catch(() => toast('Your sticker did not stick. Try again.')); };
     const next = (from) => db.tx(room('meta'), (m) => G.nextReveal(m, round, chain, from, S.votes?.[round]))
       .catch(() => toast('Could not turn the page. Try again.'));
     const react = (e) => {
+      sfx('pop');
       S.fxN = (S.fxN ?? Date.now()) + 1;
       db.update({ [room(`fx/${db.uid}`)]: { e, n: S.fxN } }).catch(() => {});
     };
@@ -583,10 +593,11 @@ const SCREENS = {
         if (!strokes.length) body = h('p', { class: 'blank' }, 'Nothing at all');
         else {
           body = h('canvas', { width: 1000, height: 1000, role: 'img', 'aria-label': `${nameOf(by)}'s drawing` });
-          if (animate) setTimeout(() => replay(body, strokes), 400);
+          if (animate) { setTimeout(() => replay(body, strokes), 400); }
           else paint(body, strokes);
         }
       } else body = h('p', { class: 'says' }, e.text ?? '...');
+      if (animate) sfx('page');
       strip.append(h('li', { class: animate ? 'fold' : null, 'data-step': step },
         h('p', { class: 'by' }, face(faceOf(by)), who, e.missing && type !== 'draw' && ' (ran out of time)'), body));
     };
@@ -596,7 +607,8 @@ const SCREENS = {
       const mine = votes[db.uid];
       if (finished) {
         const [first, last] = [pages[0]?.text ?? '...', pages[turns]?.text ?? '...'];
-        verdict.textContent = G.survived(first, last) ? 'It survived! The phrase made it all the way.' : `"${first}" became "${last}"`;
+        verdict.textContent = G.survived(first, last) ? 'It survived! The phrase made it all the way.'
+          : /\bhorse\b/i.test(last) && !/\bhorse\b/i.test(first) ? `"${first}" became "${last}". Fine. It IS a horse.` : `"${first}" became "${last}"`;
         for (const li of strip.children) {
           const step = Number(li.dataset.step);
           li.querySelector('.sticker')?.remove();
@@ -645,13 +657,16 @@ const SCREENS = {
     const ids = [...new Set([...order(), ...Object.keys(totals).filter((id) => S.players[id])])]
       .sort((a, b) => (totals[b] ?? 0) - (totals[a] ?? 0));
     const top = totals[ids[0]] ?? 0;
-    const winners = top ? ids.filter((id) => totals[id] === top).map(nameOf) : [];
+    const winnerIds = top ? ids.filter((id) => totals[id] === top) : [];
+    const winners = winnerIds.map(nameOf);
     const title = !top ? 'No stickers given' : winners.length > 1 ? 'It is a tie' : `${winners[0]} is winning`;
     const foot = h('div', { class: 'stack' });
     const settings = () => db.tx(room('meta'), (m) => (m.phase === 'scores' ? { ...m, phase: 'lobby' } : undefined)).catch(() => {});
     return {
       el: h('section', { class: 'stack' }, topBar(title, `After round ${S.meta.round}`),
+        top > 0 && mascot('cheer'),
         h('ol', { class: 'sheet people scores' }, ids.map((id) => personRow(id, [
+          winnerIds.includes(id) && h('span', { class: 'crown', role: 'img', 'aria-label': 'Winner' }, '👑'),
           round[id] && h('span', { class: 'tag' }, `+${round[id]} this round`), h('b', {}, String(totals[id] ?? 0))]))), foot),
       update: whenChanged(() => [S.meta.host], () => foot.replaceChildren(...(isHost()
         ? [button('Play another round', startRound), button('Change settings', settings, 'btn quiet')]
@@ -705,6 +720,19 @@ async function checkForUpdate() {
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkForUpdate(); });
 
+// ---------- small touches ----------
+document.addEventListener('click', (e) => { if (e.target.closest?.('button, .choice label, .switch')) sfx('tap'); }, true);
+function welcome() {
+  if (slot || box.get('welcomed')) return;
+  box.set('welcomed', true);
+  dialog('Welcome!', h('ol', { class: 'rules' },
+    h('li', {}, h('b', {}, 'Pick '), 'a secret phrase.'),
+    h('li', {}, h('b', {}, 'Draw '), 'the phrase you are handed, then pass it on.'),
+    h('li', {}, h('b', {}, 'Guess '), 'what the next drawing is. Nobody gets it right.'),
+    h('li', {}, 'Then unfold the strips together and give out stickers.')),
+  [["Let's play", () => {}, 'btn']]);
+}
+
 // ---------- boot ----------
 // Android Chrome says when the game can be installed. We keep that offer and show our own banner,
 // but only on the home screen (never mid-game), and not again for a week after "Not now".
@@ -754,6 +782,7 @@ async function boot() {
   });
   setInterval(tick, 250);
   checkForUpdate();
+  setTimeout(() => { if (!S.code) welcome(); }, 900);
   // Coming back after the phone closed the app: go straight back to the room.
   const last = box.get('last');
   const linked = G.cleanCode(query.get('r') ?? '');
@@ -765,4 +794,5 @@ async function boot() {
   }
   render();
 }
+applyTheme();
 boot();

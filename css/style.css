@@ -1,5 +1,6 @@
 /* The whole background colour tells you your job: pink = pick, mint = draw, orange = guess. */
 :root {
+  --g-phrase: #ffb3d1; --g-draw: #8fe3c0; --g-guess: #ff9a52; --g-wait: #c5ceff;
   --ink: #1c1433;
   --cobalt: #3350e8;
   --lemon: #ffe04a;
@@ -14,17 +15,30 @@
 }
 body[data-screen=phrase], body[data-screen=draw], body[data-screen=guess], body[data-screen=wait],
 body[data-screen=watch], body[data-screen=scores] { --fg: var(--ink); --btn: var(--ink); --btn-fg: #fff; }
-body[data-screen=phrase] { --ground: #ffb3d1; }
-body[data-screen=draw] { --ground: #8fe3c0; }
-body[data-screen=guess] { --ground: #ff9a52; }
-body[data-screen=wait], body[data-screen=watch] { --ground: #c5ceff; }
+body[data-screen=phrase] { --ground: var(--g-phrase); }
+body[data-screen=draw] { --ground: var(--g-draw); }
+body[data-screen=guess] { --ground: var(--g-guess); }
+body[data-screen=wait], body[data-screen=watch] { --ground: var(--g-wait); }
 body[data-screen=scores] { --ground: var(--lemon); }
 body[data-screen=reveal] { --ground: var(--ink); }
 
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
-html { -webkit-text-size-adjust: 100%; background: var(--cobalt); }
+html { -webkit-text-size-adjust: 100%; background: #3350e8; }
+
+/* Themes: each one swaps the colours, nothing else. */
+body[data-theme=pastel] { --cobalt: #7b8cf5; --lemon: #ffe98a; --g-phrase: #ffd1e3; --g-draw: #c4f0de; --g-guess: #ffd0a8; --g-wait: #dde2ff; }
+body[data-theme=neon] { --cobalt: #240a4d; --lemon: #3dff8f; --g-phrase: #ff4fae; --g-draw: #2ef2d0; --g-guess: #ffb02e; --g-wait: #9a86ff; }
+body[data-theme=retro] { --cobalt: #2f5d62; --lemon: #f2b134; --g-phrase: #e9a79a; --g-draw: #a9c7a0; --g-guess: #e8955a; --g-wait: #c9bfa5; }
+body[data-theme=dark] { --cobalt: #1b1740; --lemon: #ffd84a; --g-phrase: #3b2a55; --g-draw: #1f4a45; --g-guess: #5a3a20; --g-wait: #2a2f5c; }
+body[data-theme=dark][data-screen=phrase], body[data-theme=dark][data-screen=draw], body[data-theme=dark][data-screen=guess],
+body[data-theme=dark][data-screen=wait], body[data-theme=dark][data-screen=watch], body[data-theme=dark][data-screen=scores] {
+  --fg: #fff; --btn: var(--lemon); --btn-fg: var(--ink);
+}
+body[data-theme=dark][data-screen=scores] { --ground: #3a3170; }
+body[data-theme=dark] .page, body[data-theme=dark] .strip canvas { background: #fff; }
 body {
+  --ground: var(--cobalt); --btn: var(--lemon); /* set here, not on :root, so a theme can change them */
   margin: 0; min-height: 100dvh; background: var(--ground); color: var(--fg);
   overscroll-behavior: none; -webkit-tap-highlight-color: transparent; touch-action: manipulation;
 }
@@ -128,6 +142,10 @@ input::placeholder { color: #6f6885; opacity: 1; }
 .choice { border: 0; min-width: 0; }
 .choice legend { margin-bottom: 6px; }
 .choice-row { display: flex; gap: 8px; }
+.choice-row.wrap { flex-wrap: wrap; }
+.choice-row.wrap label { flex: 1 0 28%; }
+.switch { display: flex; align-items: center; gap: 12px; min-height: 48px; font-weight: 700; }
+.switch input { width: 26px; height: 26px; accent-color: var(--cobalt); }
 .choice label { flex: 1; position: relative; }
 .choice input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .choice span {
@@ -226,7 +244,21 @@ ol.rules { list-style: decimal; padding-left: 1.3em; }
 #toast { bottom: calc(env(safe-area-inset-bottom) + 24px); }
 #offline { top: calc(env(safe-area-inset-top) + 12px); }
 
+/* Mascot and celebrations */
+.horse .eye, .horse .dot { transform-box: fill-box; transform-origin: center; animation: blink 5s infinite; }
+@keyframes blink { 0%, 92%, 100% { transform: scaleY(1); } 95.5% { transform: scaleY(.08); } }
+.mascot { display: block; width: 150px; margin: 0 auto -6px; fill: none; stroke: #fff; stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; }
+.mascot .fill { fill: #fff; stroke: var(--ink); }
+.mascot .hair { stroke: #ff7fb0; }
+.mascot .eye { fill: #fff; stroke: var(--ink); stroke-width: 4; }
+.mascot .dot { fill: var(--ink); stroke: none; }
+.mascot path:nth-child(6) { stroke: var(--ink); stroke-width: 5; }
+.mascot.cheer { animation: hop .55s ease-in-out infinite alternate; }
+@keyframes hop { to { transform: translateY(-12px) rotate(-3deg); } }
+.crown { font-size: 1.3rem; line-height: 1; }
+.confetti { position: fixed; inset: 0; z-index: 7; pointer-events: none; }
+
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; transition: none !important; }
+  *, *::before, *::after { animation-iteration-count: 1 !important; animation-duration: .01ms !important; animation-delay: 0s !important; transition: none !important; }
   .float { animation: none !important; }
 }

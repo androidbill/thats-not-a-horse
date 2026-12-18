@@ -19,7 +19,7 @@ function line(text, x, y, from) {
   });
 }
 
-const horse = () => s('g', { class: 'horse', transform: 'translate(62 2) scale(.82)' },
+const horse = (transform) => s('g', { class: 'horse', transform },
   s('path', { class: 'hair', d: 'M54 80q-24-10-27 10t-19 16M54 86q-15 2-17 14t-13 15' }),
   s('path', { d: 'M66 110l-4 42h-9M84 112l2 37h-9M103 112l-2 45h-9M122 111l5 38h-9M140 106l2 47h-9' }),
   s('path', { class: 'fill', d: 'M52 88q-4-22 24-24 40-4 66 0 22 4 18 28-2 22-26 22H76q-24 0-24-26z' }),
@@ -30,4 +30,7 @@ const horse = () => s('g', { class: 'horse', transform: 'translate(62 2) scale(.
   s('circle', { class: 'dot', cx: 161, cy: 36, r: 2.5 }), s('circle', { class: 'dot', cx: 173, cy: 35, r: 1.8 }));
 
 export const logo = () => s('svg', { viewBox: '0 0 290 242', class: 'wordmark', role: 'img', 'aria-label': "That's Not a Horse" },
-  horse(), line("THAT'S NOT", 9, 148, 0), line('A HORSE', 48, 198, 9));
+  horse('translate(62 2) scale(.82)'), line("THAT'S NOT", 9, 148, 0), line('A HORSE', 48, 198, 9));
+
+// The horse on its own, for celebrations. mood: 'cheer' hops about, 'calm' just blinks.
+export const mascot = (mood = 'calm') => s('svg', { viewBox: '0 0 200 160', class: `mascot ${mood}`, 'aria-hidden': 'true' }, horse(''));
