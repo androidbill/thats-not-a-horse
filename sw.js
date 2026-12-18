@@ -21,7 +21,8 @@ self.addEventListener('activate', (e) => {
 async function networkFirst(request) {
   const cache = await caches.open(CACHE);
   const opts = { ignoreSearch: request.mode === 'navigate' };
-  const fresh = fetch(request).then((r) => {
+  // 'no-cache' makes the browser check with the server first. GitHub Pages otherwise lets it reuse files for 10 minutes.
+  const fresh = fetch(request, { cache: 'no-cache' }).then((r) => {
     if (r.ok) cache.put(request.mode === 'navigate' ? './' : request, r.clone());
     return r;
   });
