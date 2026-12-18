@@ -393,7 +393,7 @@ const SCREENS = {
         linked ? [joinForm, start] : [start, joinForm], error),
       h('div', { class: 'links' }, button('How to play', howTo, 'link'),
         !standalone && button('Add to home screen', () => {
-          if (installPrompt) { installPrompt.prompt(); installPrompt = null; } else installHelp();
+          if (installPrompt) installGame(); else installHelp();
         }, 'link')),
       db.kind === 'practice' && h('p', { class: 'note' }, 'Practice mode: online play is not connected yet, so only tabs in this browser can join.'),
       ));
@@ -706,7 +706,27 @@ async function checkForUpdate() {
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkForUpdate(); });
 
 // ---------- boot ----------
-addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installPrompt = e; });
+// Android Chrome says when the game can be installed. We keep that offer and show our own banner,
+// but only on the home screen (never mid-game), and not again for a week after "Not now".
+const WEEK = 7 * 86400000;
+async function installGame() {
+  const offer = installPrompt;
+  installPrompt = null;
+  document.getElementById('install')?.remove();
+  try { await offer?.prompt(); await offer?.userChoice; } catch (e) { console.warn('install', e); }
+}
+function offerInstall() {
+  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  if (!installPrompt || standalone || S.code || document.getElementById('install')) return;
+  if (Date.now() - box.get('installNo', 0) < WEEK) return;
+  const banner = h('div', { id: 'install', role: 'status' },
+    h('span', {}, "You can install this game on your phone."),
+    button('Install', installGame, 'btn small'),
+    button('Not now', () => { box.set('installNo', Date.now()); banner.remove(); }, 'link', { 'aria-label': 'Dismiss install notice' }));
+  document.body.append(banner);
+}
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installPrompt = e; offerInstall(); });
+addEventListener('appinstalled', () => { installPrompt = null; document.getElementById('install')?.remove(); });
 document.addEventListener('visibilitychange', keepAwake);
 navigator.serviceWorker?.register(`./sw.js?v=${VERSION}`).catch((e) => console.warn('service worker', e));
 

@@ -209,6 +209,13 @@ ol.rules { list-style: decimal; padding-left: 1.3em; }
   position: fixed; z-index: 10; left: 50%; translate: -50% 0; width: max-content; max-width: 90vw; padding: 10px 16px;
   border-radius: 12px; background: var(--ink); color: #fff; border: 2px solid #fff; font-weight: 700; text-align: center;
 }
+#install {
+  position: fixed; z-index: 9; bottom: calc(env(safe-area-inset-bottom) + 14px); left: 50%; translate: -50% 0; width: min(94vw, 500px);
+  display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 14px; background: #fff; color: var(--ink);
+  border: 2px solid var(--ink); border-radius: 14px; box-shadow: 0 6px 20px rgb(28 20 51 / .4); font-weight: 700;
+  --btn: var(--cobalt); --btn-fg: #fff; --fg: var(--ink);
+}
+#install span { flex: 1; min-width: 0; }
 #update {
   position: fixed; z-index: 9; top: calc(env(safe-area-inset-top) + 8px); left: 50%; translate: -50% 0; width: min(94vw, 500px);
   display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 14px; background: #fff; color: var(--ink);

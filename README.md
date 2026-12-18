@@ -41,6 +41,7 @@ and pick `main` and `/ (root)`. The game appears at `https://YOUR-NAME.github.io
 - **iPhone:** open the link in Safari, tap Share, then Add to Home Screen.
 - **Android:** open the link in Chrome, tap the menu, then Install app or Add to Home screen.
 
+On Android, the home screen offers an Install banner on its own (Not now hides it for a week).
 Installing is optional. Scanning the room's QR code plays straight in the browser.
 
 ## Versions
