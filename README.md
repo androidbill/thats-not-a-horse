@@ -47,7 +47,9 @@ Installing is optional. Scanning the room's QR code plays straight in the browse
 
 The version number is in `js/version.js`, written as `YEAR.MONTH.DAY.NUMBER`, for example `2026.12.18.01`.
 The number counts that day's releases (`.01`, `.02`). Change it for each release, then tag it with `git tag v2026.12.18.01`.
-It shows on the home screen and in the in-game menu, and a new number makes installed copies refresh.
+For every change, run `node dev/bump.mjs`: it adds one to the number, and starts again at `.01` on a new day.
+The version shows at the top of the home screen and in the About box. When the app opens, or a phone returns to it,
+it compares its version with the published one, and offers a Refresh button if a newer one is out.
 
 ## Changing the phrases
 

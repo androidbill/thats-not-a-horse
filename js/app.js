@@ -296,6 +296,56 @@ function whenChanged(deps, fn) {
   };
 }
 
+const siteLink = () => `${location.origin}${location.pathname}`;
+async function shareGame() {
+  const data = { title: "That's Not a Horse", text: "Think you can draw? Play That's Not a Horse with me.", url: siteLink() };
+  try {
+    if (navigator.share) await navigator.share(data);
+    else { await navigator.clipboard.writeText(data.url); toast('Link copied.'); }
+  } catch (e) { if (e.name !== 'AbortError') toast(`Share this link instead: ${data.url}`); }
+}
+// Clears the offline copy and reloads, so a phone that is stuck on an old version catches up.
+async function refreshGame() {
+  try {
+    for (const k of await caches.keys()) await caches.delete(k);
+    for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister();
+  } catch (e) { console.warn('refresh', e); }
+  location.reload();
+}
+const aboutGame = () => dialog('About', h('div', { class: 'about' },
+  h('img', { src: 'icons/icon-192.png', width: 96, height: 96, alt: '' }),
+  h('p', { class: 'about-name' }, "That's Not a Horse"),
+  h('p', {}, `Version ${VERSION}`),
+  h('p', {}, 'Created by Bill Parsons')));
+
+// The top of the home screen: the version on the left, a three-dot menu on the right.
+function homeBar() {
+  const items = [['Refresh', refreshGame], ['Share', shareGame], ['About', aboutGame]];
+  const list = h('ul', { class: 'popmenu', role: 'menu', hidden: true },
+    items.map(([label, fn]) => h('li', { role: 'none' },
+      button(label, () => { close(); fn(); }, 'popitem', { role: 'menuitem' }))));
+  const kebab = h('button', { type: 'button', class: 'kebab', 'aria-label': 'More options', 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: (e) => {
+    e.stopPropagation();
+    if (list.hidden) open(); else close();
+  } }, s('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, [5, 12, 19].map((cy) => s('circle', { cx: 12, cy, r: 2.2, fill: 'currentColor', stroke: 'none' }))));
+  const away = (e) => { if (!list.contains(e.target)) close(); };
+  const esc = (e) => { if (e.key === 'Escape') { close(); kebab.focus(); } };
+  function open() {
+    list.hidden = false;
+    kebab.setAttribute('aria-expanded', 'true');
+    list.querySelector('button').focus();
+    document.addEventListener('click', away);
+    document.addEventListener('keydown', esc);
+  }
+  function close() {
+    list.hidden = true;
+    kebab.setAttribute('aria-expanded', 'false');
+    document.removeEventListener('click', away);
+    document.removeEventListener('keydown', esc);
+  }
+  return h('header', { class: 'home-bar' }, h('p', { class: 'version' }, `Version ${VERSION}`), h('div', { class: 'kebab-wrap' }, kebab, list));
+}
+
 const SCREENS = {
   loading: () => ({ el: h('section', { class: 'middle' }, logo(), h('p', { role: 'status' }, 'Connecting...')) }),
 
@@ -336,7 +386,7 @@ const SCREENS = {
       h('div', { class: 'row' }, code, h('button', { class: linked ? 'btn' : 'btn quiet' }, 'Join')));
     const start = button('Start a room', go(createRoom), linked ? 'btn quiet' : 'btn');
     const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
-    const el = h('section', { class: 'home' }, logo(),
+    const el = h('section', { class: 'home' }, homeBar(), h('div', { class: 'home-main' }, logo(),
       h('p', { class: 'lead' }, 'Draw it badly. Pass it on. Argue about it later.'),
       h('div', { class: 'sheet stack' },
         h('div', { class: 'field' }, h('label', { for: 'name' }, 'Your name'), h('div', { class: 'row' }, faceBtn, name)),
@@ -346,7 +396,7 @@ const SCREENS = {
           if (installPrompt) { installPrompt.prompt(); installPrompt = null; } else installHelp();
         }, 'link')),
       db.kind === 'practice' && h('p', { class: 'note' }, 'Practice mode: online play is not connected yet, so only tabs in this browser can join.'),
-      h('p', { class: 'version' }, `Version ${VERSION}`));
+      ));
     return { el };
   },
 
@@ -634,6 +684,27 @@ async function keepAwake() {
   } catch { lock = null; }
 }
 
+// ---------- new versions ----------
+// Asks the server which version is published. If it is newer, a banner offers a refresh.
+// It never reloads by itself, so nobody loses a game in progress.
+let offered = null;
+async function checkForUpdate() {
+  try {
+    const text = await (await fetch(`js/version.js?check=${Date.now()}`, { cache: 'no-store' })).text();
+    const latest = /VERSION = '(\d{4}\.\d{2}\.\d{2}\.\d{2})'/.exec(text)?.[1];
+    // The numbers are zero-padded, so plain text order is date order.
+    if (!latest || latest <= VERSION || latest === offered) return;
+    offered = latest;
+    const banner = h('div', { id: 'update', role: 'status' },
+      h('span', {}, `A new version is ready (${latest}).`),
+      button('Refresh', refreshGame, 'btn small'),
+      button('Later', () => banner.remove(), 'link', { 'aria-label': 'Dismiss update notice' }));
+    document.getElementById('update')?.remove();
+    document.body.append(banner);
+  } catch { /* offline or blocked: try again next time the app is opened */ }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkForUpdate(); });
+
 // ---------- boot ----------
 addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installPrompt = e; });
 document.addEventListener('visibilitychange', keepAwake);
@@ -662,6 +733,7 @@ async function boot() {
     else offlineTimer = setTimeout(() => { banner.hidden = false; }, 3000);
   });
   setInterval(tick, 250);
+  checkForUpdate();
   // Coming back after the phone closed the app: go straight back to the room.
   const last = box.get('last');
   const linked = G.cleanCode(query.get('r') ?? '');
