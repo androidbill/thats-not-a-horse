@@ -50,6 +50,19 @@ test('database rules', async () => {
   await no(call(outsider, 'PUT', 'rooms/BCDF/meta', meta(outsider.uid)), 'non-member changing the game');
   await no(call(outsider, 'DELETE', 'rooms/BCDF'), 'non-member deleting a fresh room');
 
+  // A TV screen: watches only
+  await no(call(outsider, 'PUT', 'rooms/ZZZZ/tvs/' + outsider.uid, true), 'a TV for a room that does not exist');
+  await no(call(outsider, 'PUT', `rooms/BCDF/tvs/${guest.uid}`, true), 'registering a TV as someone else');
+  await no(call(outsider, 'PUT', `rooms/BCDF/tvs/${outsider.uid}`, 'yes'), 'a TV that is not true');
+  await yes(call(outsider, 'PUT', `rooms/BCDF/tvs/${outsider.uid}`, true), 'register a TV');
+  await yes(call(outsider, 'GET', 'rooms/BCDF/entries'), 'a TV reading pages');
+  await yes(call(outsider, 'GET', 'rooms/BCDF/votes'), 'a TV reading stickers');
+  await no(call(outsider, 'PUT', `rooms/BCDF/votes/1/0/${outsider.uid}`, 1), 'a TV giving a sticker');
+  await no(call(outsider, 'PUT', 'rooms/BCDF/entries/1/3/0', { by: outsider.uid, type: 'phrase', text: 'x' }), 'a TV writing a page');
+  await no(call(outsider, 'PUT', 'rooms/BCDF/meta', meta(outsider.uid)), 'a TV changing the game');
+  await yes(call(outsider, 'DELETE', `rooms/BCDF/tvs/${outsider.uid}`), 'switch the TV off');
+  await no(call(outsider, 'GET', 'rooms/BCDF/entries'), 'reading pages after the TV is off');
+
   // Playing
   const page = (who, extra = {}) => ({ by: who.uid, type: 'phrase', text: 'A test', ...extra });
   await yes(call(host, 'PATCH', '', { 'rooms/BCDF/entries/1/0/0': page(host), [`rooms/BCDF/done/1/0/${host.uid}`]: true }), 'hand in a page');

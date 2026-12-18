@@ -103,6 +103,21 @@ async function openOurRoom(code) {
   try { await createRoom(code); } catch { await joinRoom(code); }
 }
 const ourRoom = () => box.get('friends');
+function tvDialog() {
+  const url = `${siteLink()}?tv=${S.code ?? ''}`;
+  dialog('Show the game on a TV', h('div', { class: 'stack' },
+    h('p', {}, 'The phones still do the playing. The TV shows the room code, who is still drawing, each strip as it unfolds, and the scores.'),
+    h('ol', { class: 'rules' },
+      h('li', {}, 'On the TV, open its web browser.'),
+      h('li', {}, 'Go to this address:'),
+      h('li', {}, h('b', { class: 'tvlink' }, url.replace(/^https?:\/\//, '')))),
+    h('p', { class: 'note' }, 'You can also cast a phone or laptop browser tab to the TV. The room code is filled in for you.')),
+  [['Copy the address', async () => { try { await navigator.clipboard.writeText(url); toast('Address copied.'); } catch { toast(url); } }, 'btn quiet']]);
+}
+function tvHelp() {
+  dialog('Use this screen as a TV', h('p', {}, 'Open the game in the TV\'s browser (or cast a browser tab). This screen then shows the room, and the phones keep playing. You type in the room code from a phone.'),
+    [['Open the TV screen', () => { location.href = `${siteLink()}?tv=1`; }, 'btn']]);
+}
 function toggleOurRoom() {
   if (ourRoom() === S.code) { box.del('friends'); toast('Forgotten. Your next room will be a new one.'); }
   else { box.set('friends', S.code); toast(`${S.code} is now your room. It shows on the home screen.`); }
@@ -296,7 +311,7 @@ function render() {
 const topBar = (title, note) => h('header', { class: 'top' },
   h('div', {}, h('h1', {}, title), note && h('p', { class: 'note' }, note)),
   button('Menu', () => dialog(`Room ${S.code}`, h('p', {}, `Hosted by ${nameOf(S.meta?.host)}. Version ${VERSION}.`),
-    [['How to play', howTo, 'btn quiet'], ['Settings', settingsDialog, 'btn quiet'], [ourRoom() === S.code ? 'Forget our room' : 'Make this our room', toggleOurRoom, 'btn quiet'], ['Leave room', askLeave, 'btn quiet']]), 'btn small quiet'));
+    [['How to play', howTo, 'btn quiet'], ['Settings', settingsDialog, 'btn quiet'], [ourRoom() === S.code ? 'Forget our room' : 'Make this our room', toggleOurRoom, 'btn quiet'], ['Show on a TV', tvDialog, 'btn quiet'], ['Leave room', askLeave, 'btn quiet']]), 'btn small quiet'));
 const personRow = (id, extra) => h('li', { class: S.players?.[id]?.online ? null : 'away' },
   face(faceOf(id)), h('span', { class: 'who' }, nameOf(id)), extra);
 
@@ -415,7 +430,7 @@ const SCREENS = {
       h('div', { class: 'sheet stack' },
         h('div', { class: 'field' }, h('label', { for: 'name' }, 'Your name'), h('div', { class: 'row' }, faceBtn, name)),
         linked ? [joinForm, start] : [ours, start, joinForm], error),
-      h('div', { class: 'links' }, button('How to play', howTo, 'link'),
+      h('div', { class: 'links' }, button('How to play', howTo, 'link'), button('Use as a TV', tvHelp, 'link'),
         !standalone && button('Add to home screen', () => {
           if (installPrompt) installGame(); else installHelp();
         }, 'link')),
@@ -852,6 +867,11 @@ async function boot() {
     app.replaceChildren(h('section', { class: 'middle' }, logo(),
       h('p', { class: 'lead' }, navigator.onLine ? 'Could not reach the game server.' : 'You are offline. The game needs a connection to play with others.'),
       button('Try again', () => location.reload())));
+    return;
+  }
+  if (query.has('tv')) { // a big screen: only watches the room
+    const { startTv } = await import('./tv.js');
+    startTv({ db, code: query.get('tv'), box, link: siteLink(), version: VERSION });
     return;
   }
   const banner = document.getElementById('offline');

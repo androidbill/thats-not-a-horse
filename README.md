@@ -80,3 +80,5 @@ firebase emulators:exec --project demo-horse "node --test tests/rules.test.mjs"
 Sounds are made in the browser, so there are no audio files to host. Settings and stats live in the phone's own storage.
 
 **Our room:** in a room, Menu then "Make this our room" saves its code on that phone. The home screen then shows an "Our room" button. It joins the room, or sets it up again with the same code if it has been cleared away, so the group can keep using one code and old links and QR codes keep working.
+
+**TV screen:** open the game in a TV's browser (or cast a browser tab) and tap "Use as a TV", or go to `?tv=` on the site. Type the room code from a phone, or in a room use Menu then "Show on a TV" to get an address with the code filled in. The TV shows the code and QR, who is still drawing, each strip as it unfolds, and the scores. It only watches: it cannot play, give stickers or move the game on. It marks itself in `rooms/CODE/tvs`, which the rules let it read the room through.

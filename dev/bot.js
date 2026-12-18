@@ -1,7 +1,7 @@
 // Plays a whole match across the phones on table.html, through the real buttons and canvas.
 // In the console: await bot.play()
 const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
-const docs = () => [...document.querySelectorAll('iframe')].map((f) => f.contentDocument);
+const docs = () => [...document.querySelectorAll('iframe:not(#tvframe)')].map((f) => f.contentDocument); // a TV frame is not a player
 const screenOf = (d) => d.body?.dataset.screen;
 async function until(what, fn, ms = 15000) {
   const end = Date.now() + ms;
@@ -13,7 +13,11 @@ async function until(what, fn, ms = 15000) {
   }
 }
 const find = (d, label) => [...d.querySelectorAll('button')].find((b) => label.test(b.textContent) && !b.disabled);
-const press = async (d, label) => (await until(`button ${label}`, () => find(d, label))).click();
+const press = async (d, label) => {
+  const b = await until(`button ${label}`, () => find(d, label));
+  if (window.botPace) await sleep(window.botPace); // set window.botPace = 800 to watch a match in slow motion
+  b.click();
+};
 
 function scribble(d, seed) {
   const c = d.querySelector('canvas.page');
