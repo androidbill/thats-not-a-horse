@@ -271,6 +271,21 @@ ol.rules { list-style: decimal; padding-left: 1.3em; }
 .mascot.cheer { animation: hop .55s ease-in-out infinite alternate; }
 @keyframes hop { to { transform: translateY(-12px) rotate(-3deg); } }
 .crown { font-size: 1.3rem; line-height: 1; }
+.scores .who { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1 1 auto; }
+.scores .tag { white-space: nowrap; }
+.teams { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 12px; }
+.team { display: grid; gap: 2px; justify-items: center; text-align: center; font-weight: 800; }
+.team b { font-size: 2rem; line-height: 1; }
+.gallery { padding: 14px; }
+.tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.tile { display: grid; align-content: start; gap: 6px; padding: 8px; border: 2px solid var(--ink); border-radius: 12px; background: #fff; }
+.tile canvas { width: 100%; aspect-ratio: 1; border-radius: 6px; border: 1px solid #e8e4f5; }
+.tile.lead { outline: 3px solid var(--lemon); outline-offset: 2px; }
+.tile .by { font-weight: 800; }
+.tile .says { font-size: .85rem; overflow-wrap: anywhere; }
+.tile .row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.tile .btn.small { min-height: 40px; padding: 4px 10px; font-size: .85rem; }
+.votes { font-weight: 700; font-size: .85rem; }
 .awards { list-style: none; margin: 0; padding: 12px 14px; display: grid; gap: 8px; }
 .awards li { display: flex; gap: 10px; align-items: baseline; }
 .rules.plain { list-style: none; padding: 0; }
@@ -324,7 +339,7 @@ body[data-screen=tv] { --ground: var(--cobalt); }
 .tv-film .tv-card { height: 100%; border-radius: 0; }
 .tv-foot { font-size: 3.6vmin; font-weight: 800; color: var(--lemon); min-height: 4.4vmin; }
 .tv-scores { align-items: center; text-align: center; }
-.tv-scores .mascot { width: 22vmin; }
+.tv-scores .mascot { width: 16vmin; flex: none; }
 .tv-board { display: flex; gap: 5vmin; align-items: flex-start; justify-content: center; flex-wrap: wrap; width: 100%; }
 .tv-rank { flex: 1 1 52vmin; max-width: 90vmin; background: #fff; color: var(--ink); border-radius: 2.4vmin; padding: 1.6vmin 3vmin; }
 .tv-rank li { display: flex; align-items: center; gap: 2vmin; padding: .8vmin 0; font-size: min(4.6vmin, calc(34vmin / var(--n, 4))); font-weight: 800; }
@@ -335,6 +350,9 @@ body[data-screen=tv] { --ground: var(--cobalt); }
 .tv-rank .crown { font-size: 1em; }
 .tv-prizes { flex: 1 1 44vmin; max-width: 80vmin; display: grid; gap: 2vmin; text-align: left; font-size: 3.6vmin; }
 .tv-prizes li { display: flex; gap: 2vmin; background: rgba(255, 255, 255, .14); border-radius: 2vmin; padding: 1.6vmin 2.4vmin; }
+.tv-teams { display: flex; gap: 5vmin; justify-content: center; }
+.tv-team { display: grid; justify-items: center; font-size: 3.6vmin; font-weight: 800; background: rgba(255, 255, 255, .14); border-radius: 2vmin; padding: 1.4vmin 4vmin; }
+.tv-team b { font-size: 8vmin; line-height: 1; color: var(--lemon); }
 .tv-pick { align-items: center; justify-content: center; text-align: center; }
 .tv-form { display: grid; gap: 2vmin; justify-items: center; font-size: 3vmin; font-weight: 700; }
 .tv-code-input { font: inherit; font-size: 12vmin; font-weight: 900; letter-spacing: .15em; text-transform: uppercase; text-align: center; width: 5.4em; border: 0; border-radius: 2vmin; padding: 1vmin; }

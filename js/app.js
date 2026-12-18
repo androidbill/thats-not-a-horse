@@ -152,6 +152,7 @@ function enter(code) {
   watch('meta', (v) => { if (!v && S.joined) exitRoom('That room has closed.'); });
   watch('done');
   watch('votes');
+  watch('fav');
   watch('fx', floatReactions);
   S.stopPresence = db.presence(room(`players/${db.uid}/online`));
   render();
@@ -191,7 +192,7 @@ async function startRound() {
     const { round, phase } = S.meta;
     if (!G.startRound(S.meta, S.players, 0)) { toast(`You need at least ${G.MIN_PLAYERS} players online.`); return; }
     // Nobody writes pages between rounds, so this is the safe moment to clear the last one.
-    if (round) await db.update({ [room('entries')]: null, [room('done')]: null, [room('votes')]: null });
+    if (round) await db.update({ [room('entries')]: null, [room('done')]: null, [room('votes')]: null, [room('fav')]: null });
     await db.tx(room('meta'), (m) => (m.round === round && m.phase === phase ? G.startRound(m, S.players, db.now()) : undefined));
   } catch (e) {
     console.warn(e);
@@ -266,7 +267,7 @@ function tick() {
   if (timed) {
     const left = Math.max(0, m.deadline - now);
     const secs = Math.ceil(left / 1000);
-    bar.style.setProperty('--left', Math.min(1, left / (G.PACE[m.settings.pace][G.typeOf(m.step)] * 1000)));
+    bar.style.setProperty('--left', Math.min(1, left / (G.secondsFor(m.settings.pace, m.step) * 1000)));
     bar.classList.toggle('hurry', secs <= 10);
     if (bar.firstElementChild.textContent !== String(secs)) bar.firstElementChild.textContent = secs;
     if (!left && screen.expire && !S.sent[turnKey()]) screen.expire();
@@ -309,11 +310,13 @@ function render() {
 }
 
 const topBar = (title, note) => h('header', { class: 'top' },
-  h('div', {}, h('h1', {}, title), note && h('p', { class: 'note' }, note)),
+  h('div', {}, h('h1', {}, title), (note || teamLine()) && h('p', { class: 'note' }, [note, teamLine()].filter(Boolean).join(' · '))),
   button('Menu', () => dialog(`Room ${S.code}`, h('p', {}, `Hosted by ${nameOf(S.meta?.host)}. Version ${VERSION}.`),
     [['How to play', howTo, 'btn quiet'], ['Settings', settingsDialog, 'btn quiet'], [ourRoom() === S.code ? 'Forget our room' : 'Make this our room', toggleOurRoom, 'btn quiet'], ['Show on a TV', tvDialog, 'btn quiet'], ['Leave room', askLeave, 'btn quiet']]), 'btn small quiet'));
+const teamOf = (id) => (S.meta?.phase !== 'lobby' && S.meta?.teams?.[id] !== undefined ? G.TEAMS[S.meta.teams[id]] : null);
+const teamLine = () => { const t = teamOf(db.uid); return t ? `${t.dot} ${t.name}` : ''; };
 const personRow = (id, extra) => h('li', { class: S.players?.[id]?.online ? null : 'away' },
-  face(faceOf(id)), h('span', { class: 'who' }, nameOf(id)), extra);
+  face(faceOf(id)), h('span', { class: 'who' }, teamOf(id) ? `${teamOf(id).dot} ${nameOf(id)}` : nameOf(id)), extra);
 
 // Runs fn only when the values it depends on have changed.
 function whenChanged(deps, fn) {
@@ -384,6 +387,62 @@ function homeBar() {
     document.removeEventListener('keydown', esc);
   }
   return h('header', { class: 'home-bar' }, h('p', { class: 'version' }, `Version ${VERSION}`), h('div', { class: 'kebab-wrap' }, kebab, list));
+}
+
+// The round's gallery: every strip as a tile, and everyone picks one favourite (not their own).
+function galleryFor(round) {
+  const { turns } = S.meta;
+  const ids = order().slice();
+  const n = ids.length;
+  const tiles = [];
+  const list = h('ul', { class: 'tiles' });
+  const el = h('section', { class: 'sheet stack gallery', hidden: true }, h('h2', {}, 'Gallery'),
+    h('p', { class: 'note' }, 'Pick your favourite strip. You cannot pick your own.'), list);
+  const mine = () => S.fav?.[round]?.[db.uid];
+  const pick = (chain) => { sfx('pop'); buzz(20); db.update({ [room(`fav/${round}/${db.uid}`)]: chain }).catch(() => toast('Your pick did not save. Try again.')); };
+  const save = async (chain, pages) => {
+    try {
+      const items = Array.from({ length: turns + 1 }, (_, step) => {
+        const e = pages[step] ?? { missing: true };
+        const type = G.typeOf(step);
+        return { by: nameOf(ids[G.authorOf(chain, step, n)]), verb: { phrase: 'started with', draw: 'drew', guess: 'guessed' }[type], text: e.text, strokes: type === 'draw' ? decode(e.art) : null, missing: e.missing };
+      });
+      const blob = await stripImage({ title: `${nameOf(ids[chain])}'s strip`, subtitle: `"${pages[0]?.text ?? '...'}" became "${pages[turns]?.text ?? '...'}"`, items, siteLink: siteLink().replace(/^https?:\/\//, '') });
+      if (await sendImage(blob, `not-a-horse-strip-${chain + 1}`) === 'saved') toast('Saved to your downloads.');
+    } catch (e) { console.warn('gallery image', e); toast('Could not make the picture.'); }
+  };
+  db.get(room(`entries/${round}`)).then((all) => {
+    const strips = all ?? {};
+    ids.forEach((id, chain) => {
+      const pages = strips[chain] ?? {};
+      const first = decode(pages[1]?.art);
+      const thumb = h('canvas', { width: 400, height: 400, role: 'img', 'aria-label': `A drawing from ${nameOf(id)}'s strip` });
+      paint(thumb, first);
+      const count = h('span', { class: 'votes' });
+      const vote = button('Favourite', () => pick(chain), 'btn small quiet');
+      const t = { chain, count, vote, el: h('li', { class: 'tile' }, thumb,
+        h('p', { class: 'by' }, `${nameOf(id)}'s strip`),
+        h('p', { class: 'says' }, `"${pages[0]?.text ?? '...'}" became "${pages[turns]?.text ?? '...'}"`),
+        h('div', { class: 'row' }, vote, button('Save', () => save(chain, pages), 'btn small quiet'), count)) };
+      tiles.push(t);
+      list.append(t.el);
+    });
+    el.hidden = !tiles.length;
+    update();
+  }).catch(() => {});
+  function update() {
+    const f = G.favourites(S.fav?.[round], ids);
+    for (const t of tiles) {
+      const ownStrip = ids[t.chain] === db.uid;
+      t.vote.disabled = ownStrip || myIndex() < 0;
+      t.vote.textContent = mine() === t.chain ? 'Your favourite' : 'Favourite';
+      t.vote.setAttribute('aria-pressed', String(mine() === t.chain));
+      const c = f.counts[t.chain] ?? 0;
+      t.count.textContent = `${f.top.includes(t.chain) ? '⭐ ' : ''}${c} vote${c === 1 ? '' : 's'}`;
+      t.el.classList.toggle('lead', f.top.includes(t.chain));
+    }
+  }
+  return { el, update: whenChanged(() => [S.fav?.[round]], update) };
 }
 
 const SCREENS = {
@@ -479,7 +538,10 @@ const SCREENS = {
           h('div', { class: 'sheet stack' },
             choice('Phrases', Object.entries(PACKS).map(([id, p]) => [id, p.group === 'Adults' ? `${p.label}` : p.label]), S.meta.settings.pack, isHost() && setting('pack'), true),
             choice('Game mode', Object.entries(G.MODES), S.meta.settings.mode ?? 'classic', isHost() && setting('mode'), true),
-            choice('Pace', Object.entries(G.PACE).map(([id, p]) => [id, p.label]), S.meta.settings.pace, isHost() && setting('pace'), true)),
+            choice('Pace', Object.entries(G.PACE).map(([id, p]) => [id, p.label]), S.meta.settings.pace, isHost() && setting('pace'), true),
+            choice('Teams', [['off', 'Everyone for themselves'], ['two', 'Two teams']], S.meta.settings.teams ?? 'off', isHost() && setting('teams'), true),
+            S.meta.settings.pace === 'panic' && h('p', { class: 'note' }, 'Panic: every turn is shorter than the one before.'),
+            S.meta.settings.teams === 'two' && h('p', { class: 'note' }, 'Teams are picked when the round starts. Stickers add up for the whole team.')),
           isHost() ? customBox : (cleanCustom(S.meta.settings.custom).length
             ? h('p', { class: 'note' }, `${nameOf(S.meta.host)} added ${cleanCustom(S.meta.settings.custom).length} phrase(s) of their own.`) : null));
         if (document.activeElement !== custom) custom.value = cleanCustom(S.meta.settings.custom).join('\n');
@@ -734,19 +796,31 @@ const SCREENS = {
     ].filter(Boolean);
     recordRound(S.code, S.meta.round, round[db.uid] ?? 0, Object.values(round).length ? Math.max(...Object.values(round)) : 0);
     const winners = winnerIds.map(nameOf);
-    const title = !top ? 'No stickers given' : winners.length > 1 ? 'It is a tie' : `${winners[0]} is winning`;
+    const tt = S.meta.teamTotals ?? {};
+    const teamRound = [0, 1].map((t) => Object.entries(round).reduce((n, [id, v]) => n + (S.meta.teams?.[id] === t ? v : 0), 0));
+    const teamTop = Math.max(tt[0] ?? 0, tt[1] ?? 0);
+    const title = S.meta.teams && teamTop
+      ? ((tt[0] ?? 0) === (tt[1] ?? 0) ? 'The teams are level' : `${G.TEAMS[(tt[0] ?? 0) > (tt[1] ?? 0) ? 0 : 1].name} are winning`)
+      : !top ? 'No stickers given' : winners.length > 1 ? 'It is a tie' : `${winners[0]} is winning`;
+    const teamBanner = S.meta.teams && h('div', { class: 'sheet teams', 'aria-label': 'Team scores' }, G.TEAMS.map((t, i) => h('div', { class: 'team' },
+      h('span', {}, `${t.dot} ${t.name}`), h('b', {}, String(tt[i] ?? 0)), teamRound[i] > 0 && h('span', { class: 'tag' }, `+${teamRound[i]} this round`))));
+    const gallery = galleryFor(S.meta.round);
     const foot = h('div', { class: 'stack' });
     const settings = () => db.tx(room('meta'), (m) => (m.phase === 'scores' ? { ...m, phase: 'lobby' } : undefined)).catch(() => {});
     return {
       el: h('section', { class: 'stack' }, topBar(title, `After round ${S.meta.round}`),
-        top > 0 && mascot('cheer'),
+        top > 0 && mascot('cheer'), teamBanner,
         prizes.length > 0 && h('ul', { class: 'sheet awards', 'aria-label': 'Awards' }, prizes.map(([icon, what, who]) =>
           h('li', {}, h('span', { 'aria-hidden': 'true' }, icon), h('span', {}, h('b', {}, `${what}: `), who)))),
         h('ol', { class: 'sheet people scores' }, ids.map((id) => personRow(id, [
           winnerIds.includes(id) && h('span', { class: 'crown', role: 'img', 'aria-label': 'Winner' }, '👑'),
-          round[id] && h('span', { class: 'tag' }, `+${round[id]} this round`), h('b', {}, String(totals[id] ?? 0))]))), foot),
-      update: whenChanged(() => [S.meta.host], () => foot.replaceChildren(...(isHost()
-        ? [button('Play another round', startRound), button('Change settings', settings, 'btn quiet')]
+          round[id] && h('span', { class: 'tag' }, `+${round[id]} this round`), h('b', {}, String(totals[id] ?? 0))]))), gallery.el, foot),
+      update() {
+        gallery.update();
+        this.foot();
+      },
+      foot: whenChanged(() => [S.meta.host], () => foot.replaceChildren(...(isHost()
+        ? [button('Rematch with the same crew', startRound), button('Change settings', settings, 'btn quiet')]
         : [h('p', { class: 'status' }, `Waiting for ${nameOf(S.meta.host)} to start the next round.`)]))),
     };
   },

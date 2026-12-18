@@ -72,7 +72,7 @@ export async function round() {
   }
   const strips = [];
   for (let chain = 0; chain < n; chain++) {
-    await until('same strip everywhere', () => all.every((d) => screenOf(d) === 'reveal' && d.querySelector('.top .note').textContent === `Strip ${chain + 1} of ${n}`));
+    await until('same strip everywhere', () => all.every((d) => screenOf(d) === 'reveal' && d.querySelector('.top .note').textContent.startsWith(`Strip ${chain + 1} of ${n}`)));
     // Seats follow joining order, so read whose strip this is from the screen.
     const owner = all[0].querySelector('h1').textContent.replace(/'s strip$/, '');
     const presenter = all[names.indexOf(owner)];

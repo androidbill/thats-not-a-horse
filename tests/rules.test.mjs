@@ -76,7 +76,13 @@ test('database rules', async () => {
   await no(call(guest, 'PUT', `rooms/BCDF/votes/1/0/${guest.uid}`, 13), 'a sticker for a page that cannot exist');
   await yes(call(guest, 'PUT', `rooms/BCDF/votes/1/0/${guest.uid}`, 1), 'vote again');
   await yes(call(guest, 'PUT', `rooms/BCDF/fx/${guest.uid}`, { e: 1, n: 5 }), 'reaction');
-  await yes(call(host, 'PATCH', '', { 'rooms/BCDF/entries': null, 'rooms/BCDF/done': null, 'rooms/BCDF/votes': null }), 'clear the last round');
+  await yes(call(guest, 'PUT', `rooms/BCDF/fav/1/${guest.uid}`, 0), 'pick a favourite strip');
+  await yes(call(guest, 'PUT', `rooms/BCDF/fav/1/${guest.uid}`, 11), 'change the favourite');
+  await no(call(guest, 'PUT', `rooms/BCDF/fav/1/${guest.uid}`, 12), 'a favourite strip that cannot exist');
+  await no(call(guest, 'PUT', `rooms/BCDF/fav/1/${host.uid}`, 0), 'picking a favourite for someone else');
+  await no(call(outsider, 'PUT', `rooms/BCDF/fav/1/${outsider.uid}`, 0), 'a non-player picking a favourite');
+  await yes(call(guest, 'GET', 'rooms/BCDF/fav'), 'read the favourites');
+  await yes(call(host, 'PATCH', '', { 'rooms/BCDF/entries': null, 'rooms/BCDF/done': null, 'rooms/BCDF/votes': null, 'rooms/BCDF/fav': null }), 'clear the last round');
 
   // Leaving and removing
   await no(call(guest, 'DELETE', `rooms/BCDF/players/${host.uid}`), 'guest removing the host');

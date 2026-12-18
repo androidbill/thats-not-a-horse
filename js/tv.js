@@ -56,7 +56,7 @@ export async function startTv({ db, code, box, link, version }) {
     } catch (e) { console.warn('tv', e); picker('Could not connect to that room.'); return; }
     T = {};
     key = '';
-    for (const name of ['meta', 'players', 'done', 'votes']) {
+    for (const name of ['meta', 'players', 'done', 'votes', 'fav']) {
       offs.push(db.on(`rooms/${code}/${name}`, (v) => { T[name] = v; if (name === 'meta' && v === null) closed(); else render(); }));
     }
     timer = setInterval(() => view?.update?.(), 250);
@@ -181,14 +181,25 @@ export async function startTv({ db, code, box, link, version }) {
       won.strip && ['⭐', 'Strip of the round', `${won.strip.owners.length === 1 ? `${nameOf(won.strip.owners[0])}'s strip` : names(won.strip.owners)} (${won.strip.count} stickers)`],
     ].filter(Boolean);
     if (top) { sfx('win'); confetti(); }
+    const tt = T.meta.teamTotals ?? {};
+    const teamTop = Math.max(tt[0] ?? 0, tt[1] ?? 0);
+    const title = T.meta.teams && teamTop
+      ? ((tt[0] ?? 0) === (tt[1] ?? 0) ? 'The teams are level' : `${G.TEAMS[(tt[0] ?? 0) > (tt[1] ?? 0) ? 0 : 1].name} are winning`)
+      : !top ? 'No stickers given' : ids.filter((id) => totals[id] === top).length > 1 ? 'It is a tie' : `${nameOf(ids[0])} is winning`;
+    const favLine = h('p', { class: 'tv-say' });
     return {
-      el: h('section', { class: 'tv tv-scores' }, top > 0 && mascot('cheer'), h('h1', {}, !top ? 'No stickers given' : ids.filter((id) => totals[id] === top).length > 1 ? 'It is a tie' : `${nameOf(ids[0])} is winning`),
+      update() {
+        const f = G.favourites(T.fav?.[round], order());
+        favLine.textContent = f.top.length ? `⭐ Gallery favourite: ${f.top.map((c) => `${nameOf(order()[c])}'s strip`).join(' and ')} (${f.max} vote${f.max === 1 ? '' : 's'})` : 'On your phones: vote for your favourite strip in the gallery.';
+      },
+      el: h('section', { class: 'tv tv-scores' }, top > 0 && mascot('cheer'), h('h1', {}, title),
+        T.meta.teams && h('div', { class: 'tv-teams' }, G.TEAMS.map((t, i) => h('div', { class: 'tv-team' }, `${t.dot} ${t.name}`, h('b', {}, String(tt[i] ?? 0))))),
         h('p', { class: 'tv-step' }, `After round ${round}`),
         h('div', { class: 'tv-board' },
           h('ol', { class: 'tv-rank', style: `--n:${ids.length}` }, ids.map((id) => h('li', {}, face(faceOf(id)), h('span', { class: 'who' }, nameOf(id)),
             top > 0 && totals[id] === top && h('span', { class: 'crown' }, '👑'), gained[id] && h('span', { class: 'tag' }, `+${gained[id]}`), h('b', {}, String(totals[id] ?? 0))))),
           prizes.length > 0 && h('ul', { class: 'tv-prizes' }, prizes.map(([icon, what, who]) => h('li', {}, h('span', {}, icon), h('span', {}, h('b', {}, `${what}: `), who))))),
-        h('p', { class: 'tv-say' }, `${nameOf(T.meta.host)} can start the next round from their phone.`)),
+        favLine, h('p', { class: 'tv-say' }, `${nameOf(T.meta.host)} can start the next round from their phone.`)),
     };
   }
 

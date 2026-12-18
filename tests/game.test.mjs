@@ -133,3 +133,33 @@ test('awards go to the right people', () => {
   assert.deepEqual(G.awards({ 0: { [drawer]: 1 } }, order), { artist: null, guesser: null, strip: null });
   assert.deepEqual(G.awards(undefined, order), { artist: null, guesser: null, strip: null });
 });
+
+test('panic pace shrinks, teams add up, favourites ignore your own strip', () => {
+  assert.equal(G.secondsFor('normal', 1), 80);
+  assert.equal(G.secondsFor('relaxed', 1), 0);
+  const draws = [1, 3, 5, 7].map((s) => G.secondsFor('panic', s));
+  assert.deepEqual(draws, [...draws].sort((a, b) => b - a));
+  assert.ok(draws[3] < draws[0] && draws.every((d) => d >= 8));
+  assert.ok(G.secondsFor('panic', 8) >= 8 && G.secondsFor('panic', 0) === 20);
+  assert.equal(G.deadlineFor('panic', 3, 1000), 1000 + G.secondsFor('panic', 3) * 1000);
+
+  const players = Object.fromEntries(['a', 'b', 'c', 'd'].map((id, i) => [id, { name: id, face: 0, joined: i, online: true }]));
+  const solo = G.startRound({ settings: { pace: 'normal' } }, players, 0);
+  assert.equal(solo.teams, null);
+  const two = G.startRound({ settings: { pace: 'normal', teams: 'two' } }, players, 0);
+  assert.deepEqual(two.teams, { a: 0, b: 1, c: 0, d: 1 });
+  // a vote is { voter: stepVoted } per chain; stickers go to the page's author
+  const votes = { 0: { b: 1, c: 1 }, 1: { a: 2 } };
+  const meta = { ...two, phase: 'reveal', reveal: { chain: 3, shown: two.turns } };
+  const end = G.nextReveal(meta, 1, 3, two.turns, votes);
+  assert.equal(end.phase, 'scores');
+  const sum = Object.values(end.teamTotals).reduce((x, y) => x + y, 0);
+  assert.equal(sum, Object.values(end.totals).reduce((x, y) => x + y, 0));
+  assert.equal(G.nextReveal({ ...meta, teams: null }, 1, 3, two.turns, votes).teamTotals, undefined);
+
+  const order = ['a', 'b', 'c', 'd'];
+  const fav = G.favourites({ a: 0, b: 0, c: 1, d: 1, z: 2, x: 9 }, order);
+  assert.deepEqual(fav.counts, { 0: 1, 1: 2 }); // a voting for own strip, a stranger and a bad chain are ignored
+  assert.deepEqual(fav.top, [1]);
+  assert.deepEqual(G.favourites(undefined, order), { counts: {}, max: 0, top: [] });
+});

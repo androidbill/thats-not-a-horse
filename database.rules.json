@@ -78,6 +78,14 @@
             ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 12"
           } } }
         },
+        "fav": {
+          ".read": "auth != null && (root.child('rooms').child($code).child('players').child(auth.uid).exists() || root.child('rooms').child($code).child('tvs').child(auth.uid).exists())",
+          ".write": "auth != null && !newData.exists() && root.child('rooms').child($code).child('players').child(auth.uid).exists()",
+          "$round": { "$uid": {
+            ".write": "auth != null && auth.uid === $uid && root.child('rooms').child($code).child('players').child(auth.uid).exists()",
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() < 12"
+          } }
+        },
         "fx": {
           ".read": "auth != null && (root.child('rooms').child($code).child('players').child(auth.uid).exists() || root.child('rooms').child($code).child('tvs').child(auth.uid).exists())",
           "$uid": {

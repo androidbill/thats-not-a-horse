@@ -8,7 +8,11 @@ export const PACE = {
   normal: { label: 'Normal', phrase: 45, draw: 80, guess: 45 },
   quick: { label: 'Quick', phrase: 25, draw: 45, guess: 25 },
   blitz: { label: 'Blitz', phrase: 15, draw: 30, guess: 15 },
+  panic: { label: 'Panic', phrase: 20, draw: 70, guess: 35, shrinks: true }, // each turn gets shorter
 };
+
+// Teams: two squads, picked when a round starts, who add their stickers together.
+export const TEAMS = [{ name: 'Red Rascals', dot: '🔴' }, { name: 'Blue Bandits', dot: '🔵' }];
 
 const CODE_LETTERS = 'BCDFGHJKLMNPQRSTVWXZ';
 export const makeCode = (rand = Math.random) =>
@@ -29,8 +33,15 @@ export const authorOf = (chain, step, n) =>
 export const chainFor = (player, step, n) =>
   step === 0 ? player : mod(player - step + 1 - offsetFor(n), n);
 
+// Seconds allowed for a turn. In Panic the time drops by a tenth each turn, never below 35% or 8 seconds.
+export const secondsFor = (pace, step) => {
+  const p = PACE[pace] ?? PACE.normal;
+  const base = p[typeOf(step)];
+  if (!base || !p.shrinks) return base;
+  return Math.max(8, Math.round(base * Math.min(1, Math.max(0.35, 1 - 0.1 * (step - 1)))));
+};
 export const deadlineFor = (pace, step, now) => {
-  const secs = (PACE[pace] ?? PACE.normal)[typeOf(step)];
+  const secs = secondsFor(pace, step);
   return secs ? now + secs * 1000 : 0;
 };
 
@@ -58,8 +69,9 @@ export function startRound(meta, players, now) {
     .slice(0, MAX_PLAYERS);
   if (order.length < MIN_PLAYERS) return undefined;
   const roster = Object.fromEntries(order.map((id) => [id, { name: players[id].name, face: players[id].face }]));
+  const teams = meta.settings?.teams === 'two' ? Object.fromEntries(order.map((id, i) => [id, i % 2])) : null;
   return {
-    ...meta, phase: 'play', round: (meta.round ?? 0) + 1, step: 0, order, roster,
+    ...meta, teams, phase: 'play', round: (meta.round ?? 0) + 1, step: 0, order, roster,
     turns: turnsFor(order.length), deadline: deadlineFor(meta.settings.pace, 0, now), reveal: null,
   };
 }
@@ -80,8 +92,12 @@ export function nextReveal(meta, round, chain, shown, votes) {
   if (shown < meta.turns) return { ...meta, reveal: { chain, shown: shown + 1 } };
   if (chain < meta.order.length - 1) return { ...meta, reveal: { chain: chain + 1, shown: 0 } };
   const totals = { ...(meta.totals ?? {}) };
-  for (const [id, n] of Object.entries(tally(votes, meta.order))) totals[id] = (totals[id] ?? 0) + n;
-  return { ...meta, phase: 'scores', reveal: null, totals };
+  const teamTotals = { ...(meta.teamTotals ?? {}) };
+  for (const [id, n] of Object.entries(tally(votes, meta.order))) {
+    totals[id] = (totals[id] ?? 0) + n;
+    if (meta.teams && id in meta.teams) teamTotals[meta.teams[id]] = (teamTotals[meta.teams[id]] ?? 0) + n;
+  }
+  return { ...meta, phase: 'scores', reveal: null, totals, ...(meta.teams ? { teamTotals } : {}) };
 }
 
 // votes: { chain: { voterId: step } }. Returns stickers per player, ignoring votes for your own page.
@@ -94,6 +110,17 @@ export function tally(votes, order) {
     }
   }
   return out;
+}
+
+// Favourite-strip votes: { voterId: chainNumber }. Voting for your own strip, or for a strip that does not exist, does not count.
+export function favourites(votes, order) {
+  const counts = {};
+  for (const [voter, chain] of Object.entries(votes ?? {})) {
+    if (!order.includes(voter) || !Number.isInteger(chain) || chain < 0 || chain >= order.length || order[chain] === voter) continue;
+    counts[chain] = (counts[chain] ?? 0) + 1;
+  }
+  const max = Math.max(0, ...Object.values(counts));
+  return { counts, max, top: max ? Object.keys(counts).filter((c) => counts[c] === max).map(Number) : [] };
 }
 
 // Round awards worked out from the stickers: who drew best, who guessed funniest, and which strip got the most.
