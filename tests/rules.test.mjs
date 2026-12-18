@@ -59,6 +59,9 @@ test('database rules', async () => {
   await no(call(guest, 'PUT', 'rooms/BCDF/entries/1/2/1', { by: guest.uid, type: 'draw', art: 'x'.repeat(120001) }), 'oversized drawing');
   await yes(call(guest, 'PUT', `rooms/BCDF/votes/1/0/${guest.uid}`, 1), 'vote');
   await no(call(guest, 'PUT', `rooms/BCDF/votes/1/0/${host.uid}`, 1), 'voting for someone else');
+  await yes(call(guest, 'PUT', `rooms/BCDF/votes/1/0/${guest.uid}`, 12), 'a sticker for page 12 of a big room');
+  await no(call(guest, 'PUT', `rooms/BCDF/votes/1/0/${guest.uid}`, 13), 'a sticker for a page that cannot exist');
+  await yes(call(guest, 'PUT', `rooms/BCDF/votes/1/0/${guest.uid}`, 1), 'vote again');
   await yes(call(guest, 'PUT', `rooms/BCDF/fx/${guest.uid}`, { e: 1, n: 5 }), 'reaction');
   await yes(call(host, 'PATCH', '', { 'rooms/BCDF/entries': null, 'rooms/BCDF/done': null, 'rooms/BCDF/votes': null }), 'clear the last round');
 

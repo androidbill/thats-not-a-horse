@@ -10,9 +10,9 @@
 </head>
 <body>
 <script>
-  // Several phones on one page. ?n=3 sets how many, ?emu=1 uses the Firebase emulator, otherwise practice mode.
+  // Several phones on one page. ?n=3 sets how many, ?emu=1 uses the Firebase emulator, ?live=1 the real database, otherwise practice mode.
   const q = new URLSearchParams(location.search);
-  const mode = q.has('emu') ? 'emu=1' : 'local=1';
+  const mode = q.has('emu') ? 'emu=1' : q.has('live') ? 'live=1' : 'local=1'; // live = the real Firebase database
   for (let i = 1; i <= Number(q.get('n') || 4); i++) {
     const f = document.createElement('iframe');
     f.title = `Phone ${i}`;

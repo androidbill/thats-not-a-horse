@@ -69,7 +69,7 @@
           ".write": "auth != null && !newData.exists() && root.child('rooms').child($code).child('players').child(auth.uid).exists()",
           "$round": { "$chain": { "$uid": {
             ".write": "auth != null && auth.uid === $uid && root.child('rooms').child($code).child('players').child(auth.uid).exists()",
-            ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 8"
+            ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 12"
           } } }
         },
         "fx": {
