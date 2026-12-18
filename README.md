@@ -43,6 +43,11 @@ and pick `main` and `/ (root)`. The game appears at `https://YOUR-NAME.github.io
 
 Installing is optional. Scanning the room's QR code plays straight in the browser.
 
+## Versions
+
+The version number is in `js/version.js`. Change it for each release, then tag it with `git tag vX.Y.Z`.
+It shows on the home screen and in the in-game menu, and a new number makes installed copies refresh.
+
 ## Changing the phrases
 
 Edit `js/prompts.js`. Each line is one phrase, up to 60 characters.

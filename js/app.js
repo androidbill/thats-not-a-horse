@@ -5,6 +5,7 @@ import { qrMatrix } from './qr.js';
 import { createPad, decode, paint, replay, INKS, NIBS, ERASER } from './pad.js';
 import { h, s, real, face, FACES } from './dom.js';
 import { logo } from './logo.js';
+import { VERSION } from './version.js';
 
 const query = new URLSearchParams(location.search);
 const dev = ['localhost', '127.0.0.1'].includes(location.hostname);
@@ -279,7 +280,7 @@ function render() {
 
 const topBar = (title, note) => h('header', { class: 'top' },
   h('div', {}, h('h1', {}, title), note && h('p', { class: 'note' }, note)),
-  button('Menu', () => dialog(`Room ${S.code}`, h('p', {}, `Hosted by ${nameOf(S.meta?.host)}.`),
+  button('Menu', () => dialog(`Room ${S.code}`, h('p', {}, `Hosted by ${nameOf(S.meta?.host)}. Version ${VERSION}.`),
     [['How to play', howTo, 'btn quiet'], ['Leave room', askLeave, 'btn quiet']]), 'btn small quiet'));
 const personRow = (id, extra) => h('li', { class: S.players?.[id]?.online ? null : 'away' },
   face(faceOf(id)), h('span', { class: 'who' }, nameOf(id)), extra);
@@ -344,7 +345,8 @@ const SCREENS = {
         !standalone && button('Add to home screen', () => {
           if (installPrompt) { installPrompt.prompt(); installPrompt = null; } else installHelp();
         }, 'link')),
-      db.kind === 'practice' && h('p', { class: 'note' }, 'Practice mode: online play is not connected yet, so only tabs in this browser can join.'));
+      db.kind === 'practice' && h('p', { class: 'note' }, 'Practice mode: online play is not connected yet, so only tabs in this browser can join.'),
+      h('p', { class: 'version' }, `Version ${VERSION}`));
     return { el };
   },
 
@@ -635,7 +637,7 @@ async function keepAwake() {
 // ---------- boot ----------
 addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installPrompt = e; });
 document.addEventListener('visibilitychange', keepAwake);
-navigator.serviceWorker?.register('./sw.js').catch((e) => console.warn('service worker', e));
+navigator.serviceWorker?.register(`./sw.js?v=${VERSION}`).catch((e) => console.warn('service worker', e));
 
 async function boot() {
   app.replaceChildren(SCREENS.loading().el);
