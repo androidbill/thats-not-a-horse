@@ -1,6 +1,7 @@
 import { firebaseConfig } from './config.js';
 import * as G from './game.js';
 import { PACKS, pickPhrases, cleanCustom } from './prompts.js';
+import { stripImage, sendImage } from './share.js';
 import { qrMatrix } from './qr.js';
 import { createPad, decode, paint, replay, INKS, INK_ORDER, PEN_SIZES, TOOLS, ERASER } from './pad.js';
 import { h, s, real, face, randomFace } from './dom.js';
@@ -333,7 +334,7 @@ const aboutGame = () => dialog('About', h('div', { class: 'about' },
 
 // The top of the home screen: the version on the left, a three-dot menu on the right.
 function homeBar() {
-  const items = [['Refresh', refreshGame], ['Share', shareGame], ['Settings', settingsDialog], ['About', aboutGame]];
+  const items = [['Refresh', refreshGame], ['Share', shareGame], ['My stats', statsDialog], ['Settings', settingsDialog], ['About', aboutGame]];
   const list = h('ul', { class: 'popmenu', role: 'menu', hidden: true },
     items.map(([label, fn]) => h('li', { role: 'none' },
       button(label, () => { close(); fn(); }, 'popitem', { role: 'menuitem' }))));
@@ -618,7 +619,25 @@ const SCREENS = {
       strip.append(h('li', { class: animate ? 'fold' : null, 'data-step': step },
         h('p', { class: 'by' }, face(faceOf(by)), who, e.missing && type !== 'draw' && ' (ran out of time)'), body));
     };
-    const updateFoot = whenChanged(() => [shown, S.votes?.[round]?.[chain], isHost()], () => {
+    let saving = false;
+    const saveStrip = async () => {
+      if (saving) return;
+      saving = true;
+      updateFoot();
+      try {
+        const items = Array.from({ length: turns + 1 }, (_, step) => {
+          const e = pages[step] ?? { missing: true };
+          const type = G.typeOf(step);
+          return { by: nameOf(authorAt(step)), verb: { phrase: 'started with', draw: 'drew', guess: 'guessed' }[type], text: e.text, strokes: type === 'draw' ? decode(e.art) : null, missing: e.missing };
+        });
+        const blob = await stripImage({ title: `${nameOf(owner)}'s strip`, subtitle: verdict.textContent, items, siteLink: siteLink().replace(/^https?:\/\//, '') });
+        const how = await sendImage(blob, `not-a-horse-strip-${chain + 1}`);
+        if (how === 'saved') toast('Saved to your downloads.');
+      } catch (e) { console.warn('strip image', e); toast('Could not make the picture.'); }
+      saving = false;
+      updateFoot();
+    };
+    const updateFoot = whenChanged(() => [shown, S.votes?.[round]?.[chain], isHost(), saving], () => {
       const finished = shown === turns;
       const votes = S.votes?.[round]?.[chain] ?? {};
       const mine = votes[db.uid];
@@ -640,6 +659,7 @@ const SCREENS = {
       foot.replaceChildren(...real([
         finished && h('p', { class: 'note', role: 'status' },
           `${Object.keys(votes).length} of ${n} stickers given.${mine || myIndex() < 0 ? '' : ' Pick your favourite page.'}`),
+        finished && button(saving ? 'Making the picture...' : 'Save or share this strip', saveStrip, 'btn small quiet', { disabled: saving }),
         owner === db.uid || isHost() ? button(label, () => next(from))
           : h('p', { class: 'status' }, finished ? `${nameOf(owner)} opens the next one.` : `${nameOf(owner)} is unfolding this strip.`)]));
     });
@@ -675,6 +695,15 @@ const SCREENS = {
       .sort((a, b) => (totals[b] ?? 0) - (totals[a] ?? 0));
     const top = totals[ids[0]] ?? 0;
     const winnerIds = top ? ids.filter((id) => totals[id] === top) : [];
+    const won = G.awards(S.meta && S.votes?.[S.meta.round], order());
+    const names = (list, tail = '') => (list.length > 3 ? `${list.length}-way tie` : list.length === 1 ? `${nameOf(list[0])}${tail}`
+      : `${list.slice(0, -1).map(nameOf).join(', ')} and ${nameOf(list.at(-1))}`);
+    const prizes = [
+      won.artist && ['🎨', 'Best artist', `${names(won.artist.ids)} (${won.artist.count})`],
+      won.guesser && ['😂', 'Funniest guesser', `${names(won.guesser.ids)} (${won.guesser.count})`],
+      won.strip && ['⭐', 'Strip of the round', `${names(won.strip.owners, "'s strip")} (${won.strip.count} stickers)`],
+    ].filter(Boolean);
+    recordRound(S.code, S.meta.round, round[db.uid] ?? 0, Object.values(round).length ? Math.max(...Object.values(round)) : 0);
     const winners = winnerIds.map(nameOf);
     const title = !top ? 'No stickers given' : winners.length > 1 ? 'It is a tie' : `${winners[0]} is winning`;
     const foot = h('div', { class: 'stack' });
@@ -682,6 +711,8 @@ const SCREENS = {
     return {
       el: h('section', { class: 'stack' }, topBar(title, `After round ${S.meta.round}`),
         top > 0 && mascot('cheer'),
+        prizes.length > 0 && h('ul', { class: 'sheet awards', 'aria-label': 'Awards' }, prizes.map(([icon, what, who]) =>
+          h('li', {}, h('span', { 'aria-hidden': 'true' }, icon), h('span', {}, h('b', {}, `${what}: `), who)))),
         h('ol', { class: 'sheet people scores' }, ids.map((id) => personRow(id, [
           winnerIds.includes(id) && h('span', { class: 'crown', role: 'img', 'aria-label': 'Winner' }, '👑'),
           round[id] && h('span', { class: 'tag' }, `+${round[id]} this round`), h('b', {}, String(totals[id] ?? 0))]))), foot),
@@ -736,6 +767,25 @@ async function checkForUpdate() {
   } catch { /* offline or blocked: try again next time the app is opened */ }
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkForUpdate(); });
+
+// ---------- stats kept on this phone only ----------
+function recordRound(code, round, mine, best) {
+  const key = `${code}:${round}`;
+  if (!code || box.get('statsFor') === key) return;
+  box.set('statsFor', key);
+  const t = box.get('stats', { rounds: 0, stickers: 0, wins: 0, bestRound: 0 });
+  box.set('stats', { rounds: t.rounds + 1, stickers: t.stickers + mine, wins: t.wins + (mine > 0 && mine === best ? 1 : 0), bestRound: Math.max(t.bestRound, mine) });
+}
+function statsDialog() {
+  const t = box.get('stats', { rounds: 0, stickers: 0, wins: 0, bestRound: 0 });
+  dialog('My stats', t.rounds
+    ? h('ul', { class: 'rules plain' },
+      h('li', {}, h('b', {}, `${t.rounds} `), 'rounds played'),
+      h('li', {}, h('b', {}, `${t.stickers} `), 'stickers earned'),
+      h('li', {}, h('b', {}, `${t.wins} `), 'rounds won'),
+      h('li', {}, h('b', {}, `${t.bestRound} `), 'stickers in your best round'))
+    : h('p', {}, 'Nothing yet. Play a round and your stickers will show up here. They are kept on this phone only.'));
+}
 
 // ---------- small touches ----------
 document.addEventListener('click', (e) => { if (e.target.closest?.('button, .choice label, .switch')) sfx('tap'); }, true);

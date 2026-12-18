@@ -3,7 +3,7 @@
 const CACHE = `not-a-horse-v${new URL(location).searchParams.get('v') ?? '0'}`;
 const SHELL = [
   './', 'css/style.css', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png',
-  'js/app.js', 'js/config.js', 'js/game.js', 'js/prompts.js', 'js/pad.js', 'js/dom.js', 'js/logo.js', 'js/fx.js', 'js/version.js', 'js/qr.js',
+  'js/app.js', 'js/config.js', 'js/game.js', 'js/prompts.js', 'js/pad.js', 'js/dom.js', 'js/logo.js', 'js/fx.js', 'js/share.js', 'js/version.js', 'js/qr.js',
   'js/backend-firebase.js', 'js/backend-local.js',
 ];
 const SDK = 'https://www.gstatic.com/firebasejs/';

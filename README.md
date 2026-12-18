@@ -67,3 +67,14 @@ Use `?n=3` to change how many. Type `await bot.play()` in the browser console to
 ```
 firebase emulators:exec --project demo-horse "node --test tests/rules.test.mjs"
 ```
+
+## What is in the game
+
+- **Phrase packs:** Everyday silly, Animals, Food, Holidays, Fantasy, Movie Scenes, Office Life, a mix of all the family packs, and Adults (18+). The host can add up to 20 phrases of their own in the lobby.
+- **Game modes:** Classic, Blind (you cannot see your lines), Black and white, Upside down, and Mystery (a different twist each turn). Paces: No timer, Normal, Quick and Blitz.
+- **Drawing tools:** pen, paint bucket, line, box and circle, undo and redo, 17 colours and an eraser.
+- **Fun:** sound effects and vibration (both can be switched off), confetti and a crown for the winner, five colour themes, silly avatars with hats and glasses, random silly names, and awards at the end of each round.
+- **Share:** every finished strip can be saved or shared as a picture.
+- **My stats:** rounds, stickers and wins, kept on the phone only.
+
+Sounds are made in the browser, so there are no audio files to host. Settings and stats live in the phone's own storage.

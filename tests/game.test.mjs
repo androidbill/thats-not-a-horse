@@ -117,3 +117,19 @@ test('fill strokes and the new colours survive the trip', () => {
   assert.equal(INK_ORDER.at(-1), ERASER);
   assert.equal(new Set(INK_ORDER).size, INKS.length);
 });
+
+test('awards go to the right people', () => {
+  const order = ['a', 'b', 'c', 'd'];
+  // chain 0: step 1 is drawn by authorOf(0, 1), step 2 guessed by authorOf(0, 2)
+  const drawer = order[G.authorOf(0, 1, 4)];
+  const guesser = order[G.authorOf(0, 2, 4)];
+  const [v1, v2, v3] = order.filter((p) => p !== drawer && p !== guesser);
+  const votes = { 0: { [v1]: 1, [v2]: 1, [v3]: 2 } };
+  const w = G.awards(votes, order);
+  assert.deepEqual(w.artist, { ids: [drawer], count: 2 });
+  assert.deepEqual(w.guesser, { ids: [guesser], count: 1 });
+  assert.deepEqual(w.strip, { owners: ['a'], count: 3 });
+  // nobody votes for themselves, and an empty round gives no awards
+  assert.deepEqual(G.awards({ 0: { [drawer]: 1 } }, order), { artist: null, guesser: null, strip: null });
+  assert.deepEqual(G.awards(undefined, order), { artist: null, guesser: null, strip: null });
+});

@@ -271,6 +271,9 @@ ol.rules { list-style: decimal; padding-left: 1.3em; }
 .mascot.cheer { animation: hop .55s ease-in-out infinite alternate; }
 @keyframes hop { to { transform: translateY(-12px) rotate(-3deg); } }
 .crown { font-size: 1.3rem; line-height: 1; }
+.awards { list-style: none; margin: 0; padding: 12px 14px; display: grid; gap: 8px; }
+.awards li { display: flex; gap: 10px; align-items: baseline; }
+.rules.plain { list-style: none; padding: 0; }
 .confetti { position: fixed; inset: 0; z-index: 7; pointer-events: none; }
 
 @media (prefers-reduced-motion: reduce) {

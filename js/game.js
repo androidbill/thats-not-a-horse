@@ -96,6 +96,28 @@ export function tally(votes, order) {
   return out;
 }
 
+// Round awards worked out from the stickers: who drew best, who guessed funniest, and which strip got the most.
+export function awards(votes, order) {
+  const draw = {};
+  const guess = {};
+  const strips = {};
+  for (const [chain, byVoter] of Object.entries(votes ?? {})) {
+    for (const [voter, step] of Object.entries(byVoter ?? {})) {
+      const author = order[authorOf(Number(chain), step, order.length)];
+      if (!author || author === voter || !(step > 0)) continue;
+      const tally = typeOf(step) === 'draw' ? draw : guess;
+      tally[author] = (tally[author] ?? 0) + 1;
+      strips[chain] = (strips[chain] ?? 0) + 1;
+    }
+  }
+  const best = (m) => {
+    const top = Math.max(0, ...Object.values(m));
+    return top ? { ids: Object.keys(m).filter((k) => m[k] === top), count: top } : null;
+  };
+  const strip = best(strips);
+  return { artist: best(draw), guesser: best(guess), strip: strip && { owners: strip.ids.map((c) => order[Number(c)]).filter(Boolean), count: strip.count } };
+}
+
 const plain = (s) => String(s ?? '').toLowerCase().normalize('NFKD')
   .replace(/[^\p{L}\p{N} ]/gu, '').replace(/\b(a|an|the)\b/g, '').replace(/\s+/g, ' ').trim();
 export const survived = (first, last) => plain(first) !== '' && plain(first) === plain(last);
