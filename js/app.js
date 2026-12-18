@@ -2,8 +2,8 @@ import { firebaseConfig } from './config.js';
 import * as G from './game.js';
 import { PACKS, pickPhrases, cleanCustom } from './prompts.js';
 import { qrMatrix } from './qr.js';
-import { createPad, decode, paint, replay, INKS, NIBS, ERASER } from './pad.js';
-import { h, s, real, face, FACES } from './dom.js';
+import { createPad, decode, paint, replay, INKS, INK_ORDER, PEN_SIZES, TOOLS, ERASER } from './pad.js';
+import { h, s, real, face, randomFace } from './dom.js';
 import { logo, mascot } from './logo.js';
 import { VERSION } from './version.js';
 import { settings as prefs, setSetting, applyTheme, THEMES, sfx, buzz, confetti, funName } from './fx.js';
@@ -28,7 +28,7 @@ let db;
 let S = {};
 let screen = { key: null };
 let installPrompt = null;
-const me = { name: box.get('name', ''), face: box.get('face', Math.floor(Math.random() * FACES)) };
+const me = { name: box.get('name', ''), face: box.get('face', randomFace()) };
 const app = document.getElementById('app');
 const bar = document.getElementById('timer');
 
@@ -368,7 +368,7 @@ const SCREENS = {
     const faceBtn = h('button', {
       type: 'button', class: 'face-btn', 'aria-label': 'Change your face',
       onclick: () => {
-        me.face = Math.floor(Math.random() * FACES);
+        me.face = randomFace();
         box.set('face', me.face);
         faceBtn.replaceChildren(face(me.face));
       },
@@ -496,6 +496,8 @@ const SCREENS = {
     const canvas = h('canvas', { class: 'page', role: 'img', 'aria-label': 'Drawing page' });
     const hint = h('p', { class: 'note', role: 'status' });
     const undo = button('Undo', () => pad.undo(), 'btn small quiet');
+    const redo = button('Redo', () => pad.redo(), 'btn small quiet');
+    redo.disabled = true;
     const clear = button('Clear', () => pad.clear(), 'btn small quiet');
     const done = button('Hand it in', () => submit({ type: 'draw', art: pad.art() }, round, step), 'btn');
     const draft = box.get('draft');
@@ -503,8 +505,9 @@ const SCREENS = {
     pad = createPad(canvas, {
       flip: twist === 'flip',
       strokes: draft?.key === key ? decode(draft.art) : [],
-      onChange({ count, full }) {
+      onChange({ count, full, canRedo }) {
         for (const b of [undo, clear, done]) b.disabled = !count;
+        redo.disabled = !canRedo;
         hint.textContent = full ? 'The page is full. Undo something to keep drawing.' : '';
         if (pad) box.set('draft', { key, art: pad.art() }); // survives the phone closing the app
       },
@@ -517,8 +520,10 @@ const SCREENS = {
       el: h('section', { class: twist ? `turn twist-${twist}` : 'turn' }, topBar('Draw this'),
         twist && h('p', { class: 'twist', role: 'status' }, h('b', {}, `${G.TWISTS[twist][0]}: `), G.TWISTS[twist][1]),
         phrase, twist === 'blind' ? h('div', { class: 'blindwrap' }, canvas) : canvas,
-        radios('inks', 'Colour', INKS, 0, pad.setInk, ([, c], i) => h('span', { class: i === ERASER ? 'eraser' : null, style: `--c:${c}` }, i === ERASER && 'Rub')),
-        h('div', { class: 'tools' }, radios('nibs', 'Pen size', NIBS, 1, pad.setNib, ([, w]) => h('span', { style: `--w:${6 + w / 2.4}px` })), undo, clear),
+        radios('inks', 'Colour', INK_ORDER.map((n) => [...INKS[n], n]), 0, (pos) => pad.setInk(INK_ORDER[pos]),
+          ([, c, n]) => h('span', { class: n === ERASER ? 'eraser' : null, style: `--c:${c}` }, n === ERASER && 'Rub')),
+        radios('toolbar', 'Tool', TOOLS, 0, (pos) => pad.setTool(TOOLS[pos][0]), ([, label]) => h('span', {}, label)),
+        h('div', { class: 'tools' }, radios('nibs', 'Pen size', PEN_SIZES, 1, pad.setNib, ([, w]) => h('span', { style: `--w:${6 + w / 2.4}px` })), undo, redo, clear),
         hint, done),
       expire() { const art = pad.art(); if (art) submit({ type: 'draw', art }, round, step); else skipMe(); },
     };

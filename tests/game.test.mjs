@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as G from '../js/game.js';
 import { PACKS, pickPhrases, cleanCustom } from '../js/prompts.js';
-import { encode, decode } from '../js/pad.js';
+import { encode, decode, INKS, ERASER, INK_ORDER } from '../js/pad.js';
 import { qrMatrix } from '../js/qr.js';
 
 const people = (n) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`u${i}`, { name: `P${i}`, face: i, joined: i, online: true }]));
@@ -106,4 +106,14 @@ test('the mix pack, custom phrases and twists', () => {
   const seen = new Set(Array.from({ length: 12 }, (_, r) => G.twistFor({ mode: 'mystery' }, r, 1)));
   assert.ok(seen.size > 1 && [...seen].every((t) => t in G.TWISTS));
   assert.ok(G.PACE.blitz.draw < G.PACE.quick.draw);
+});
+
+test('fill strokes and the new colours survive the trip', () => {
+  const art = [[10, 1, [100, 100, 150, 150]], [3, 3, [420, 380]], [9, 2, [500, 500]]];
+  assert.deepEqual(decode(encode(art)), art);
+  assert.deepEqual(decode('99,0:1,2'), []);   // unknown colour
+  assert.deepEqual(decode('0,7:1,2'), []);    // unknown pen size
+  assert.equal(INKS[ERASER][0], 'Eraser');    // the eraser keeps its place so saved pictures still read the same
+  assert.equal(INK_ORDER.at(-1), ERASER);
+  assert.equal(new Set(INK_ORDER).size, INKS.length);
 });

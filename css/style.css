@@ -163,12 +163,12 @@ input::placeholder { color: #6f6885; opacity: 1; }
 .turn { display: grid; gap: 10px; }
 .phrase { font-size: 1.3rem; line-height: 1.2; font-weight: 800; text-wrap: balance; overflow-wrap: anywhere; }
 .page {
-  display: block; width: min(100%, calc(100dvh - 330px)); min-width: 240px; aspect-ratio: 1; margin: 0 auto;
+  display: block; width: min(100%, calc(100dvh - 410px)); min-width: 240px; aspect-ratio: 1; margin: 0 auto;
   background: #fff; border-radius: 4px;
 }
 /* Drawing twists */
 .twist { margin: 0; padding: 8px 12px; border-radius: 10px; background: var(--lemon); color: var(--ink); font-weight: 700; }
-.blindwrap { width: min(100%, calc(100dvh - 330px)); min-width: 240px; margin: 0 auto; background: #fff; border-radius: 4px; }
+.blindwrap { width: min(100%, calc(100dvh - 410px)); min-width: 240px; margin: 0 auto; background: #fff; border-radius: 4px; }
 .blindwrap canvas { opacity: 0; width: 100%; min-width: 0; margin: 0; }
 .twist-flip canvas.page { transform: rotate(180deg); }
 .twist-mono .inks { grid-template-columns: repeat(2, 1fr); }
@@ -176,14 +176,20 @@ input::placeholder { color: #6f6885; opacity: 1; }
 .twist-thick .nibs { display: none; }
 textarea#custom { width: 100%; box-sizing: border-box; font: inherit; padding: 10px; border: 2px solid var(--ink); border-radius: 10px; resize: vertical; }
 [data-screen=draw] .page { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: crosshair; }
-.inks { display: grid; grid-template-columns: repeat(10, 1fr); gap: 2px; }
+.inks { display: grid; grid-template-columns: repeat(9, 1fr); gap: 2px; }
+.toolbar { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.toolbar label { position: relative; display: grid; place-items: center; min-height: 40px; border: 2px solid var(--ink); border-radius: 10px; font-weight: 800; font-size: .85rem; }
+.toolbar input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.toolbar label:has(input:checked) { background: var(--ink); color: #fff; }
 .inks label, .nibs label { position: relative; display: grid; place-items: center; min-height: 44px; }
 .inks input, .nibs input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .inks span { display: grid; place-items: center; width: min(27px, 92%); aspect-ratio: 1; border-radius: 50%; background: var(--c); }
 .inks .eraser { font-size: .65rem; font-weight: 800; }
 .inks input:checked + span { box-shadow: 0 0 0 2px var(--ground), 0 0 0 4px var(--ink); }
 .inks input:focus-visible + span, .nibs input:focus-visible + span { outline: 3px dashed var(--ink); outline-offset: 7px; }
-.tools { display: flex; align-items: center; gap: 8px; }
+.tools { display: flex; align-items: center; gap: 6px; }
+.tools .nibs { display: flex; flex: 1 1 auto; min-width: 0; }
+.tools .btn.small { padding: 6px 10px; font-size: .9rem; flex: 0 0 auto; }
 .nibs { display: flex; flex: 1; }
 .nibs label { width: 46px; }
 .nibs span { width: var(--w); height: var(--w); border-radius: 50%; background: var(--ink); opacity: .4; }

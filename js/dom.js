@@ -24,12 +24,28 @@ const MOUTHS = [
 ];
 export const FACES = SKINS.length * EYES.length * MOUTHS.length;
 
+// Extras that sit on a face. A face number above FACES means the same face plus an extra (n / FACES picks it).
+const EXTRAS = [
+  null,
+  ['M12 12L20 -1L28 12z', '#ff6fae', '#1c1433'],                       // party hat
+  ['M9 15h22v5H9z', '#1c1433', '#1c1433'],                              // shades bar
+  ['M13 28q7-5 14 0q-7 3-14 0z', '#3b2a1a', '#3b2a1a'],                 // moustache
+  ['M8 15h10v8H8zM22 15h10v8H22z', 'none', '#1c1433'],                  // glasses
+  ['M10 10l3-8l7 5l7-5l3 8z', '#ffd21f', '#1c1433'],                    // crown
+  ['M5 11h30M11 11q0-8 9-8t9 8', '#8a5a3b', '#1c1433'],                 // cowboy hat
+  ['M15 6L12 -2M25 6L28 -2M12 -2h.1M28 -2h.1', 'none', '#1c1433'],     // antennae
+];
+export const EXTRA_COUNT = EXTRAS.length;
+export const randomFace = () => Math.floor(Math.random() * FACES * EXTRAS.length);
+
 // A doodled face chosen by number. Decorative: the name is always written next to it.
 export function face(n) {
   const i = Math.abs(Math.trunc(Number(n) || 0)) % FACES;
   const eyes = EYES[Math.floor(i / SKINS.length) % EYES.length];
   const mouth = MOUTHS[Math.floor(i / (SKINS.length * EYES.length))];
-  return s('svg', { viewBox: '0 0 40 40', class: 'face', 'aria-hidden': 'true' },
+  const extra = EXTRAS[Math.floor(Math.abs(Math.trunc(Number(n) || 0)) / FACES) % EXTRAS.length];
+  return s('svg', { viewBox: '-2 -6 44 46', class: 'face', 'aria-hidden': 'true', overflow: 'visible' },
     s('path', { d: 'M20 3C31 2 38 10 37 21S29 38 19 37 2 29 3 19 10 4 20 3z', fill: SKINS[i % SKINS.length] }),
-    s('path', { d: eyes + mouth, fill: 'none', stroke: '#1c1433', 'stroke-width': 2.6, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+    s('path', { d: eyes + mouth, fill: 'none', stroke: '#1c1433', 'stroke-width': 2.6, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }),
+    extra && s('path', { d: extra[0], fill: extra[1], stroke: extra[2], 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
 }
