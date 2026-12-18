@@ -166,6 +166,15 @@ input::placeholder { color: #6f6885; opacity: 1; }
   display: block; width: min(100%, calc(100dvh - 330px)); min-width: 240px; aspect-ratio: 1; margin: 0 auto;
   background: #fff; border-radius: 4px;
 }
+/* Drawing twists */
+.twist { margin: 0; padding: 8px 12px; border-radius: 10px; background: var(--lemon); color: var(--ink); font-weight: 700; }
+.blindwrap { width: min(100%, calc(100dvh - 330px)); min-width: 240px; margin: 0 auto; background: #fff; border-radius: 4px; }
+.blindwrap canvas { opacity: 0; width: 100%; min-width: 0; margin: 0; }
+.twist-flip canvas.page { transform: rotate(180deg); }
+.twist-mono .inks { grid-template-columns: repeat(2, 1fr); }
+.twist-mono .inks label:not(:first-child):not(:last-child) { display: none; }
+.twist-thick .nibs { display: none; }
+textarea#custom { width: 100%; box-sizing: border-box; font: inherit; padding: 10px; border: 2px solid var(--ink); border-radius: 10px; resize: vertical; }
 [data-screen=draw] .page { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: crosshair; }
 .inks { display: grid; grid-template-columns: repeat(10, 1fr); gap: 2px; }
 .inks label, .nibs label { position: relative; display: grid; place-items: center; min-height: 44px; }

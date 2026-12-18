@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as G from '../js/game.js';
-import { PACKS, pickPhrases } from '../js/prompts.js';
+import { PACKS, pickPhrases, cleanCustom } from '../js/prompts.js';
 import { encode, decode } from '../js/pad.js';
 import { qrMatrix } from '../js/qr.js';
 
@@ -73,7 +73,7 @@ test('small text helpers', () => {
 });
 
 test('phrases are unique, short enough and dealt without repeats', () => {
-  const all = Object.values(PACKS).flatMap((p) => p.phrases);
+  const all = Object.entries(PACKS).filter(([id]) => id !== 'mix').flatMap(([, p]) => p.phrases); // the mix reuses the others
   assert.equal(new Set(all.map((p) => p.toLowerCase())).size, all.length);
   assert.ok(all.every((p) => p.length <= 60));
   const seen = new Set();
@@ -90,4 +90,20 @@ test('drawings survive the trip and junk is ignored', () => {
 test('QR sizes fit the link length', () => {
   assert.equal(qrMatrix('https://example.github.io/thats-not-a-horse/?r=BCDF').length, 29);
   assert.equal(qrMatrix('x'.repeat(107)), null);
+});
+
+test('the mix pack, custom phrases and twists', () => {
+  assert.equal(PACKS.mix.phrases.length, Object.entries(PACKS).filter(([id, p]) => id !== 'mix' && p.group === 'Family').reduce((n, [, p]) => n + p.phrases.length, 0));
+  assert.ok(!PACKS.mix.phrases.some((p) => PACKS.adult.phrases.includes(p)));
+  assert.deepEqual(cleanCustom('  one  \n\n two   words \n' + 'x'.repeat(80)), ['one', 'two words', 'x'.repeat(60)]);
+  assert.equal(cleanCustom(Array.from({ length: 30 }, (_, i) => `p${i}`).join('\n')).length, 20);
+  assert.ok(pickPhrases('family', 3, new Set(), Math.random, 'Only mine').includes('Only mine'));
+  assert.equal(new Set(pickPhrases('mix', 3, new Set(), Math.random, '')).size, 3);
+  assert.equal(G.twistFor({ mode: 'classic' }, 1, 1), null);
+  assert.equal(G.twistFor({ mode: 'blind' }, 1, 1), 'blind');
+  assert.equal(G.twistFor({ mode: 'blind' }, 1, 0), null); // step 0 is the phrase, not a drawing
+  assert.equal(G.twistFor(undefined, 1, 1), null);
+  const seen = new Set(Array.from({ length: 12 }, (_, r) => G.twistFor({ mode: 'mystery' }, r, 1)));
+  assert.ok(seen.size > 1 && [...seen].every((t) => t in G.TWISTS));
+  assert.ok(G.PACE.blitz.draw < G.PACE.quick.draw);
 });

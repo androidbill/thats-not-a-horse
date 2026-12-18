@@ -7,6 +7,7 @@ export const PACE = {
   relaxed: { label: 'No timer', phrase: 0, draw: 0, guess: 0 },
   normal: { label: 'Normal', phrase: 45, draw: 80, guess: 45 },
   quick: { label: 'Quick', phrase: 25, draw: 45, guess: 25 },
+  blitz: { label: 'Blitz', phrase: 15, draw: 30, guess: 15 },
 };
 
 const CODE_LETTERS = 'BCDFGHJKLMNPQRSTVWXZ';
@@ -32,6 +33,23 @@ export const deadlineFor = (pace, step, now) => {
   const secs = (PACE[pace] ?? PACE.normal)[typeOf(step)];
   return secs ? now + secs * 1000 : 0;
 };
+
+// Twists change how a drawing turn works. Everyone gets the same twist on the same turn,
+// because it is worked out from the room settings, the round and the step.
+export const MODES = { classic: 'Classic', blind: 'Blind', mono: 'Black and white', flip: 'Upside down', mystery: 'Mystery' };
+export const TWISTS = {
+  blind: ['Blind round', "You can't see your lines while you draw."],
+  mono: ['Black and white', 'Only one pen colour today.'],
+  flip: ['Upside-down paper', 'The page is flipped. Your picture will arrive upside down.'],
+  thick: ['Fat marker', 'Only the thickest pen is allowed.'],
+};
+const MYSTERY = ['blind', 'mono', 'flip', 'thick'];
+export function twistFor(settings, round, step) {
+  if (typeOf(step) !== 'draw') return null;
+  const mode = settings?.mode ?? 'classic';
+  if (mode === 'mystery') return MYSTERY[(round * 3 + step) % MYSTERY.length];
+  return TWISTS[mode] ? mode : null;
+}
 
 export function startRound(meta, players, now) {
   const order = Object.keys(players)

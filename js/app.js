@@ -1,6 +1,6 @@
 import { firebaseConfig } from './config.js';
 import * as G from './game.js';
-import { PACKS, pickPhrases } from './prompts.js';
+import { PACKS, pickPhrases, cleanCustom } from './prompts.js';
 import { qrMatrix } from './qr.js';
 import { createPad, decode, paint, replay, INKS, NIBS, ERASER } from './pad.js';
 import { h, s, real, face, FACES } from './dom.js';
@@ -62,9 +62,9 @@ function dialog(title, body, actions = []) {
   document.body.append(d);
   d.showModal();
 }
-function choice(label, options, value, onpick) {
+function choice(label, options, value, onpick, wrap = false) {
   return h('fieldset', { class: 'choice' }, h('legend', {}, label),
-    h('div', { class: 'choice-row' }, options.map(([id, text]) => h('label', {},
+    h('div', { class: wrap ? 'choice-row wrap' : 'choice-row' }, options.map(([id, text]) => h('label', {},
       h('input', { type: 'radio', name: label, value: id, checked: id === value, disabled: !onpick, onchange: () => onpick(id) }),
       h('span', {}, text)))));
 }
@@ -85,7 +85,7 @@ async function createRoom() {
       if (db.kind === 'practice' && await db.get(`rooms/${code}/meta`)) continue;
       await db.update({
         [`index/${code}`]: db.serverTime(),
-        [`rooms/${code}/meta`]: { host: db.uid, phase: 'lobby', round: 0, settings: { pack: 'family', pace: 'normal' } },
+        [`rooms/${code}/meta`]: { host: db.uid, phase: 'lobby', round: 0, settings: { pack: 'family', pace: 'normal', mode: 'classic', custom: '' } },
         [`rooms/${code}/players/${db.uid}`]: { name: me.name, face: me.face, joined: db.now(), online: true },
       });
       db.tidy(code).catch((e) => console.warn('tidy', e));
@@ -192,7 +192,7 @@ async function fillMissing(id) {
   const donePath = room(`done/${round}/${step}/${id}`);
   const entry = { by: id, type, missing: true };
   try {
-    if (type === 'phrase') [entry.text] = pickPhrases(settings.pack, 1);
+    if (type === 'phrase') [entry.text] = pickPhrases(settings.pack, 1, new Set(), Math.random, settings.custom);
     if (type === 'guess') {
       const pages = Object.values(await db.get(strip) ?? {}).filter((p) => p?.text);
       entry.text = pages.at(-1)?.text ?? 'A mystery';
@@ -426,6 +426,9 @@ const SCREENS = {
     const action = h('div', { class: 'go' });
     const setting = (k) => (v) => db.tx(room('meta'), (x) => ({ ...x, settings: { ...x.settings, [k]: v } }))
       .catch(() => toast('That setting did not save.'));
+    const custom = h('textarea', { id: 'custom', rows: 3, maxlength: 1300, placeholder: 'One per line, up to 20', 'aria-label': 'Your own phrases',
+      onchange: (e) => setting('custom')(cleanCustom(e.target.value).join('\n')) });
+    const customBox = h('div', { class: 'sheet stack' }, h('label', { for: 'custom', class: 'note' }, 'Your own phrases (optional)'), custom);
     const remove = (id) => db.update({ [room(`players/${id}`)]: null }).catch(() => toast('Could not remove them.'));
     return {
       el: h('section', { class: 'stack' }, topBar('Get everyone in'),
@@ -444,8 +447,12 @@ const SCREENS = {
         const focused = controls.contains(document.activeElement) ? document.activeElement.value : null;
         controls.replaceChildren(
           h('div', { class: 'sheet stack' },
-            choice('Phrases', Object.entries(PACKS).map(([id, p]) => [id, p.label]), S.meta.settings.pack, isHost() && setting('pack')),
-            choice('Pace', Object.entries(G.PACE).map(([id, p]) => [id, p.label]), S.meta.settings.pace, isHost() && setting('pace'))));
+            choice('Phrases', Object.entries(PACKS).map(([id, p]) => [id, p.group === 'Adults' ? `${p.label}` : p.label]), S.meta.settings.pack, isHost() && setting('pack'), true),
+            choice('Game mode', Object.entries(G.MODES), S.meta.settings.mode ?? 'classic', isHost() && setting('mode'), true),
+            choice('Pace', Object.entries(G.PACE).map(([id, p]) => [id, p.label]), S.meta.settings.pace, isHost() && setting('pace'), true)),
+          isHost() ? customBox : (cleanCustom(S.meta.settings.custom).length
+            ? h('p', { class: 'note' }, `${nameOf(S.meta.host)} added ${cleanCustom(S.meta.settings.custom).length} phrase(s) of their own.`) : null));
+        if (document.activeElement !== custom) custom.value = cleanCustom(S.meta.settings.custom).join('\n');
         action.replaceChildren(isHost()
             ? button(short > 0 ? `Waiting for ${short} more` : 'Start the game', startRound, 'btn', { disabled: short > 0 })
             : h('p', { class: 'status', role: 'status' }, `Waiting for ${nameOf(S.meta.host)} to start.`));
@@ -461,7 +468,7 @@ const SCREENS = {
     const use = (text) => submit({ type: 'phrase', text });
     let options;
     const deal = () => {
-      options = pickPhrases(S.meta.settings.pack, 3, seen);
+      options = pickPhrases(S.meta.settings.pack, 3, seen, Math.random, S.meta.settings.custom);
       options.forEach((p) => seen.add(p));
       box.set('seen', [...seen].slice(-60));
       list.replaceChildren(...options.map((p) => button(p, () => use(p), 'sheet pick')));
@@ -485,6 +492,7 @@ const SCREENS = {
     db.get(room(`entries/${round}/${chain}/${step - 1}`))
       .then((e) => { phrase.textContent = e?.text ?? 'Draw anything you like'; })
       .catch(() => { phrase.textContent = 'Could not load the phrase. Draw anything you like.'; });
+    const twist = G.twistFor(S.meta.settings, round, step);
     const canvas = h('canvas', { class: 'page', role: 'img', 'aria-label': 'Drawing page' });
     const hint = h('p', { class: 'note', role: 'status' });
     const undo = button('Undo', () => pad.undo(), 'btn small quiet');
@@ -493,6 +501,7 @@ const SCREENS = {
     const draft = box.get('draft');
     let pad = null;
     pad = createPad(canvas, {
+      flip: twist === 'flip',
       strokes: draft?.key === key ? decode(draft.art) : [],
       onChange({ count, full }) {
         for (const b of [undo, clear, done]) b.disabled = !count;
@@ -500,11 +509,14 @@ const SCREENS = {
         if (pad) box.set('draft', { key, art: pad.art() }); // survives the phone closing the app
       },
     });
+    if (twist === 'thick') pad.setNib(2);
     const radios = (name, label, items, checked, pick, inner) => h('div', { class: name, role: 'radiogroup', 'aria-label': label },
       items.map((it, i) => h('label', { title: it[0] },
         h('input', { type: 'radio', name, checked: i === checked, 'aria-label': it[0], onchange: () => pick(i) }), inner(it, i))));
     return {
-      el: h('section', { class: 'turn' }, topBar('Draw this'), phrase, canvas,
+      el: h('section', { class: twist ? `turn twist-${twist}` : 'turn' }, topBar('Draw this'),
+        twist && h('p', { class: 'twist', role: 'status' }, h('b', {}, `${G.TWISTS[twist][0]}: `), G.TWISTS[twist][1]),
+        phrase, twist === 'blind' ? h('div', { class: 'blindwrap' }, canvas) : canvas,
         radios('inks', 'Colour', INKS, 0, pad.setInk, ([, c], i) => h('span', { class: i === ERASER ? 'eraser' : null, style: `--c:${c}` }, i === ERASER && 'Rub')),
         h('div', { class: 'tools' }, radios('nibs', 'Pen size', NIBS, 1, pad.setNib, ([, w]) => h('span', { style: `--w:${6 + w / 2.4}px` })), undo, clear),
         hint, done),

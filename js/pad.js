@@ -105,7 +105,8 @@ export function replay(canvas, strokes) {
   requestAnimationFrame(frame);
 }
 
-export function createPad(canvas, { strokes = [], onChange }) {
+// flip: the page is shown turned upside down, so touches are turned over too and the stored picture ends up upside down.
+export function createPad(canvas, { strokes = [], onChange, flip = false }) {
   canvas.width = PAGE;
   canvas.height = PAGE;
   const ctx = canvas.getContext('2d');
@@ -122,8 +123,8 @@ export function createPad(canvas, { strokes = [], onChange }) {
   const add = (e) => {
     const b = canvas.getBoundingClientRect();
     const fit = (v) => Math.max(0, Math.min(PAGE, Math.round(v * PAGE)));
-    const x = fit((e.clientX - b.left) / b.width);
-    const y = fit((e.clientY - b.top) / b.height);
+    const x = fit(flip ? 1 - (e.clientX - b.left) / b.width : (e.clientX - b.left) / b.width);
+    const y = fit(flip ? 1 - (e.clientY - b.top) / b.height : (e.clientY - b.top) / b.height);
     const p = live[2];
     if (p.length && Math.hypot(x - p.at(-2), y - p.at(-1)) < 4) return;
     p.push(x, y);
