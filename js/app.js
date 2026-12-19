@@ -153,6 +153,7 @@ function enter(code) {
   watch('done');
   watch('votes');
   watch('fav');
+  watch('duel');
   watch('fx', floatReactions);
   S.stopPresence = db.presence(room(`players/${db.uid}/online`));
   render();
@@ -190,10 +191,11 @@ async function startRound() {
   S.starting = true;
   try {
     const { round, phase } = S.meta;
-    if (!G.startRound(S.meta, S.players, 0)) { toast(`You need at least ${G.MIN_PLAYERS} players online.`); return; }
+    const make = S.meta.settings.game === 'duel' ? G.startDuel : G.startRound;
+    if (!make(S.meta, S.players, 0)) { toast(make === G.startDuel ? 'A duel needs exactly 2 players online.' : `You need at least ${G.MIN_PLAYERS} players online.`); return; }
     // Nobody writes pages between rounds, so this is the safe moment to clear the last one.
-    if (round) await db.update({ [room('entries')]: null, [room('done')]: null, [room('votes')]: null, [room('fav')]: null });
-    await db.tx(room('meta'), (m) => (m.round === round && m.phase === phase ? G.startRound(m, S.players, db.now()) : undefined));
+    if (round) await db.update({ [room('entries')]: null, [room('done')]: null, [room('votes')]: null, [room('fav')]: null, [room('duel')]: null });
+    await db.tx(room('meta'), (m) => (m.round === round && m.phase === phase ? make(m, S.players, db.now()) : undefined));
   } catch (e) {
     console.warn(e);
     toast('Could not start the round. Try again.');
@@ -262,22 +264,36 @@ function tick() {
       db.tx(room('meta'), (v) => (v.host === old ? { ...v, host: db.uid } : undefined)).catch(() => {});
     }
   }
-  const timed = m.phase === 'play' && m.deadline > 0;
+  const duel = m.phase === 'duel';
+  const stop = duel ? m.duel.deadline : m.deadline;
+  const timed = (m.phase === 'play' || (duel && m.duel.status === 'live')) && stop > 0;
   bar.hidden = !timed;
   if (timed) {
-    const left = Math.max(0, m.deadline - now);
+    const left = Math.max(0, stop - now);
     const secs = Math.ceil(left / 1000);
-    bar.style.setProperty('--left', Math.min(1, left / (G.secondsFor(m.settings.pace, m.step) * 1000)));
+    const span = duel ? G.duelSeconds(m.settings.pace, m.duel.turn) : G.secondsFor(m.settings.pace, m.step);
+    bar.style.setProperty('--left', Math.min(1, left / (span * 1000)));
     bar.classList.toggle('hurry', secs <= 10);
     if (bar.firstElementChild.textContent !== String(secs)) bar.firstElementChild.textContent = secs;
-    if (!left && screen.expire && !S.sent[turnKey()]) screen.expire();
+    if (!duel && !left && screen.expire && !S.sent[turnKey()]) screen.expire();
   }
+  if (duel && myIndex() >= 0) { duelTick(now); screen.tick?.(); }
   if (m.phase === 'play' && myIndex() >= 0 && now - (S.lastFill ?? 0) > 2000) {
     const late = order().filter((id) => !isDone(id) && (
       (timed && now > m.deadline + GRACE + myIndex() * 200) || now - (S.awaySince[id] ?? now) > AWAY));
     if (late.length) { S.lastFill = now; late.forEach(fillMissing); }
   }
   maybeAdvance();
+}
+
+// Any phone may end a duel turn or start the next one, so it never waits on one phone. The transactions make sure it happens once.
+function duelTick(now) {
+  const { round, duel: d } = S.meta;
+  const key = `${round}:${d.turn}:${d.status}`;
+  if (S.duelBusy === key) return;
+  const run = (fn) => { S.duelBusy = key; db.tx(room('meta'), fn).catch(() => {}).finally(() => { setTimeout(() => { if (S.duelBusy === key) S.duelBusy = null; }, 1000); }); };
+  if (d.status === 'live') { if (d.deadline && now > d.deadline + 300) run((m) => G.duelEnd(m, d.turn, db.now())); }
+  else if (now >= d.nextAt + (d.answer ? 0 : 1500)) run((m) => G.duelNext(m, d.turn, db.now()));
 }
 
 // ---------- screens ----------
@@ -287,6 +303,8 @@ function viewKey() {
   if (!m || !S.players) return 'loading';
   if (m.phase === 'lobby') return 'lobby';
   if (m.phase === 'scores') return `scores:${m.round}`;
+  if (m.phase === 'duelend') return `duelEnd:${m.round}`;
+  if (m.phase === 'duel') return myIndex() < 0 ? `watch:${m.round}` : `${m.duel.drawer === db.uid ? 'duelDraw' : 'duelGuess'}:${m.round}:${m.duel.turn}`;
   if (m.phase === 'reveal') return `reveal:${m.round}:${m.reveal.chain}`;
   if (myIndex() < 0) return `watch:${m.round}`;
   return `${isDone(db.uid) || S.sent[turnKey()] ? 'wait' : G.typeOf(m.step)}:${turnKey()}`;
@@ -301,7 +319,7 @@ function render() {
     document.querySelector('meta[name=theme-color]').content = getComputedStyle(document.body).backgroundColor;
     app.replaceChildren(screen.el);
     scrollTo(0, 0);
-    if (['phrase', 'draw', 'guess'].includes(kind)) { sfx('turn'); buzz(60); }
+    if (['phrase', 'draw', 'guess', 'duelDraw', 'duelGuess'].includes(kind)) { sfx('turn'); buzz(60); }
     if (kind === 'scores') { sfx('win'); buzz([40, 60, 40, 60, 140]); if (S.meta?.totals && Object.values(S.meta.totals).some(Boolean)) confetti(); }
     keepAwake();
   }
@@ -445,6 +463,32 @@ function galleryFor(round) {
   return { el, update: whenChanged(() => [S.fav?.[round]], update) };
 }
 
+// Colour, tool and pen-size pickers for a pad (the duel drawing screen).
+function drawTools(pad) {
+  const radios = (name, label, items, checked, pick, inner) => h('div', { class: name, role: 'radiogroup', 'aria-label': label },
+    items.map((it, i) => h('label', { title: it[0] },
+      h('input', { type: 'radio', name, checked: i === checked, 'aria-label': it[0], onchange: () => pick(i) }), inner(it, i))));
+  return [
+    radios('inks', 'Colour', INK_ORDER.map((n) => [...INKS[n], n]), 0, (pos) => pad.setInk(INK_ORDER[pos]),
+      ([, c, n]) => h('span', { class: n === ERASER ? 'eraser' : null, style: `--c:${c}` }, n === ERASER && 'Rub')),
+    radios('toolbar', 'Tool', TOOLS, 0, (pos) => pad.setTool(TOOLS[pos][0]), ([, label]) => h('span', {}, label)),
+    radios('nibs', 'Pen size', PEN_SIZES, 1, pad.setNib, ([, w]) => h('span', { style: `--w:${6 + w / 2.4}px` })),
+  ];
+}
+
+// Shown on a duel screen when the other player has gone quiet, so nobody is stuck waiting.
+function awayBox() {
+  const el = h('div', {});
+  const other = () => order().find((id) => id !== db.uid);
+  const update = whenChanged(() => [S.players?.[other()]?.online, Math.floor(db.now() / 4000)], () => {
+    const id = other();
+    const gone = id && S.players?.[id]?.online === false && db.now() - (S.awaySince[id] ?? db.now()) > 8000;
+    el.replaceChildren(...real([gone && h('div', { class: 'sheet stack' }, h('p', { class: 'note' }, `${nameOf(id)} seems to have gone. They can rejoin with the code, or you can stop here.`),
+      button('Stop the duel', () => db.tx(room('meta'), (m) => (m.phase === 'duel' || m.phase === 'duelend' ? { ...m, phase: 'lobby' } : undefined)).catch(() => {}), 'btn small quiet'))]));
+  });
+  return { el, update };
+}
+
 const SCREENS = {
   loading: () => ({ el: h('section', { class: 'middle' }, logo(), h('p', { role: 'status' }, 'Connecting...')) }),
 
@@ -527,7 +571,9 @@ const SCREENS = {
       update: whenChanged(() => [S.players, S.meta.settings, S.meta.host], () => {
         const ids = Object.keys(S.players).sort(byJoined(S.players));
         const online = ids.filter((id) => S.players[id].online).length;
-        const short = G.MIN_PLAYERS - online;
+        const duel = S.meta.settings.game === 'duel';
+        const short = (duel ? 2 : G.MIN_PLAYERS) - online;
+        const crowded = duel && online > 2;
         count.textContent = `${online} ${online === 1 ? 'player' : 'players'} here`;
         list.replaceChildren(...ids.map((id) => personRow(id, [
           id === S.meta.host && h('span', { class: 'tag' }, 'Host'),
@@ -536,17 +582,20 @@ const SCREENS = {
         const focused = controls.contains(document.activeElement) ? document.activeElement.value : null;
         controls.replaceChildren(
           h('div', { class: 'sheet stack' },
+            choice('Game', [['chain', 'Chain game (3 to 12 players)'], ['duel', 'Pictionary duel (2 players)']], S.meta.settings.game ?? 'chain', isHost() && setting('game'), true),
+            duel && h('p', { class: 'note' }, 'One draws, the other guesses live. Faster guesses score more for both of you. Three turns each.'),
+            !duel && online === 2 && h('p', { class: 'note' }, 'Just the two of you? Try the Pictionary duel.'),
             choice('Phrases', Object.entries(PACKS).map(([id, p]) => [id, p.group === 'Adults' ? `${p.label}` : p.label]), S.meta.settings.pack, isHost() && setting('pack'), true),
-            choice('Game mode', Object.entries(G.MODES), S.meta.settings.mode ?? 'classic', isHost() && setting('mode'), true),
+            !duel && choice('Game mode', Object.entries(G.MODES), S.meta.settings.mode ?? 'classic', isHost() && setting('mode'), true),
             choice('Pace', Object.entries(G.PACE).map(([id, p]) => [id, p.label]), S.meta.settings.pace, isHost() && setting('pace'), true),
-            choice('Teams', [['off', 'Everyone for themselves'], ['two', 'Two teams']], S.meta.settings.teams ?? 'off', isHost() && setting('teams'), true),
+            !duel && choice('Teams', [['off', 'Everyone for themselves'], ['two', 'Two teams']], S.meta.settings.teams ?? 'off', isHost() && setting('teams'), true),
             S.meta.settings.pace === 'panic' && h('p', { class: 'note' }, 'Panic: every turn is shorter than the one before.'),
-            S.meta.settings.teams === 'two' && h('p', { class: 'note' }, 'Teams are picked when the round starts. Stickers add up for the whole team.')),
+            !duel && S.meta.settings.teams === 'two' && h('p', { class: 'note' }, 'Teams are picked when the round starts. Stickers add up for the whole team.')),
           isHost() ? customBox : (cleanCustom(S.meta.settings.custom).length
             ? h('p', { class: 'note' }, `${nameOf(S.meta.host)} added ${cleanCustom(S.meta.settings.custom).length} phrase(s) of their own.`) : null));
         if (document.activeElement !== custom) custom.value = cleanCustom(S.meta.settings.custom).join('\n');
         action.replaceChildren(isHost()
-            ? button(short > 0 ? `Waiting for ${short} more` : 'Start the game', startRound, 'btn', { disabled: short > 0 })
+            ? button(short > 0 ? `Waiting for ${short} more` : crowded ? 'A duel is for exactly 2' : 'Start the game', startRound, 'btn', { disabled: short > 0 || crowded })
             : h('p', { class: 'status', role: 'status' }, `Waiting for ${nameOf(S.meta.host)} to start.`));
         if (focused) controls.querySelector(`input[value="${CSS.escape(focused)}"]`)?.focus();
       }),
@@ -658,6 +707,158 @@ const SCREENS = {
         extra.replaceChildren(...real([isHost() && waiting.length > 0 && button('Carry on without them', () => dialog('Skip the players still going?',
           h('p', {}, 'Their page is filled in automatically and the strips move on.'), [['Skip them', skip, 'btn']]), 'btn quiet wide')]));
       }),
+    };
+  },
+
+  // ---------- Pictionary duel ----------
+  duelDraw() {
+    const { round } = S.meta;
+    const { turn, turns } = S.meta.duel;
+    const key = `${S.code}:${round}:${turn}`;
+    const total = G.duelSeconds(S.meta.settings.pace, turn) * 1000;
+    const saved = box.get('duelPhrase');
+    let { text, swaps } = saved?.key === key ? saved : { text: null, swaps: 0 };
+    const deal = () => {
+      const seen = new Set(box.get('seen', []));
+      [text] = pickPhrases(S.meta.settings.pack, 1, seen, Math.random, S.meta.settings.custom);
+      seen.add(text);
+      box.set('seen', [...seen].slice(-60));
+      box.set('duelPhrase', { key, text, swaps });
+    };
+    if (!text) deal();
+    const phrase = h('p', { class: 'phrase', 'aria-live': 'polite' }, text);
+    const canvas = h('canvas', { class: 'page', role: 'img', 'aria-label': 'Drawing page' });
+    const undo = button('Undo', () => pad.undo(), 'btn small quiet');
+    const redo = button('Redo', () => pad.redo(), 'btn small quiet');
+    const clear = button('Clear', () => pad.clear(), 'btn small quiet');
+    const pad = createPad(canvas, { onChange({ count, canRedo }) { undo.disabled = clear.disabled = !count; redo.disabled = !canRedo; } });
+    const swap = button('Different phrase', () => { swaps++; deal(); phrase.textContent = text; sendHint(0); update(); }, 'btn small quiet');
+    const pass = button('Pass', () => db.tx(room('meta'), (m) => G.duelEnd(m, turn, db.now(), 'pass')).catch(() => {}), 'btn small quiet');
+    const list = h('ul', { class: 'duelguesses', 'aria-label': 'Guesses so far' });
+    const banner = h('p', { class: 'verdict', role: 'status' });
+    const away = awayBox();
+    let hintLevel = -1;
+    const sendHint = (level) => { hintLevel = level; db.update({ [room('duel/hint')]: { turn, mask: G.maskFor(text, level) } }).catch(() => {}); };
+    let lastArt = null;
+    let lastAt = 0;
+    let answered = false;
+    let celebrated = false;
+    const judged = new Set();
+    const live = () => S.meta.duel.turn === turn && S.meta.duel.status === 'live';
+    const flush = () => {
+      const art = pad.art().split(';').filter((p) => p && !p.endsWith(':,')).join(';');
+      if (art === lastArt) return;
+      lastArt = art;
+      db.update({ [room('duel/live')]: { turn, art } }).catch(() => {});
+    };
+    const update = whenChanged(() => [S.duel?.guesses?.[turn], S.meta.duel.status, S.meta.duel.points, swaps], () => {
+      const d = S.meta.duel;
+      const guesses = Object.entries(S.duel?.guesses?.[turn] ?? {}).sort(([a], [b]) => (a < b ? -1 : 1));
+      list.replaceChildren(...guesses.slice(-6).map(([, g]) => h('li', {}, `${nameOf(g.by)}: ${g.text}`)));
+      const other = order().find((id) => id !== db.uid);
+      banner.textContent = d.status === 'solved' ? `🎉 ${nameOf(other)} got it! +${d.points} for each of you.`
+        : d.status === 'timeout' ? "⏱ Time's up. Nobody got it." : d.status === 'pass' ? 'You passed this one.' : '';
+      canvas.classList.toggle('locked', d.status !== 'live');
+      pass.disabled = swap.disabled = d.status !== 'live';
+      swap.hidden = swaps >= 2;
+      if (d.status === 'solved' && !celebrated) { celebrated = true; sfx('win'); buzz([40, 60, 40]); if (!calm()) confetti(); }
+    });
+    sendHint(0);
+    flush();
+    return {
+      el: h('section', { class: 'turn' }, topBar('Draw this', `Turn ${turn + 1} of ${turns} · score ${S.meta.duel.score}`), away.el,
+        h('p', { class: 'note' }, 'Do not say it out loud. They are watching you draw.'), phrase, canvas,
+        ...drawTools(pad).map((el, i) => (i === 2 ? h('div', { class: 'tools' }, el, undo, redo, clear) : el)),
+        h('div', { class: 'tools' }, swap, pass), banner, list),
+      update() { update(); away.update(); },
+      tick() {
+        const d = S.meta.duel;
+        const now = db.now();
+        if (d.status === 'live') {
+          const frac = total ? (now - d.started) / total : (now - d.started) / 135000;
+          const level = frac >= 0.75 ? 2 : frac >= 0.5 ? 1 : 0;
+          if (level > hintLevel) sendHint(level);
+          if (now - lastAt > 350) { lastAt = now; flush(); }
+          for (const [k, g] of Object.entries(S.duel?.guesses?.[turn] ?? {})) {
+            if (judged.has(k)) continue;
+            judged.add(k);
+            if (g.by !== db.uid && G.closeEnough(g.text, text)) db.tx(room('meta'), (m) => G.duelSolve(m, turn, db.now())).catch(() => {});
+          }
+        } else if (!answered) {
+          answered = true;
+          flush();
+          db.tx(room('meta'), (m) => G.duelAnswer(m, turn, text)).catch(() => {});
+        }
+      },
+    };
+  },
+
+  duelGuess() {
+    const { turn, turns, drawer } = S.meta.duel;
+    const canvas = h('canvas', { class: 'page', width: 1000, height: 1000, role: 'img', 'aria-label': `${nameOf(drawer)}'s drawing, live` });
+    const mask = h('p', { class: 'mask', 'aria-label': 'Hint' }, '...');
+    const input = h('input', { id: 'guess', maxlength: 60, autocomplete: 'off', enterkeyhint: 'send', placeholder: 'Type a guess' });
+    const send = () => {
+      const text = input.value.trim();
+      if (!text) { input.focus(); return; }
+      const k = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+      db.update({ [room(`duel/guesses/${turn}/${k}`)]: { by: db.uid, text } }).catch(() => toast('That guess did not send.'));
+      sfx('pop');
+      input.value = '';
+      input.focus();
+    };
+    const list = h('ul', { class: 'duelguesses', 'aria-label': 'Your guesses' });
+    const banner = h('p', { class: 'verdict', role: 'status' });
+    const away = awayBox();
+    let painted = null;
+    let celebrated = false;
+    const update = whenChanged(() => [S.duel?.guesses?.[turn], S.meta.duel.status, S.meta.duel.points, S.meta.duel.answer], () => {
+      const d = S.meta.duel;
+      const mine = Object.entries(S.duel?.guesses?.[turn] ?? {}).filter(([, g]) => g.by === db.uid).sort(([a], [b]) => (a < b ? -1 : 1));
+      list.replaceChildren(...mine.slice(-5).reverse().map(([, g], i) => h('li', {}, `${d.status === 'solved' && i === 0 ? '✓' : '✗'} ${g.text}`)));
+      const was = d.answer ? ` It was: ${d.answer}.` : '';
+      banner.textContent = d.status === 'solved' ? `🎉 You got it! +${d.points} for each of you.${was}`
+        : d.status === 'timeout' ? `⏱ Time's up.${was}` : d.status === 'pass' ? `${nameOf(drawer)} passed.${was}` : '';
+      input.disabled = d.status !== 'live';
+      if (d.status === 'solved' && !celebrated) { celebrated = true; sfx('win'); buzz([40, 60, 40]); if (!calm()) confetti(); }
+    });
+    return {
+      el: h('section', { class: 'turn' }, topBar('What is it?', `Turn ${turn + 1} of ${turns} · score ${S.meta.duel.score}`), away.el, canvas, mask,
+        h('form', { class: 'field', onsubmit: (e) => { e.preventDefault(); send(); } },
+          h('label', { for: 'guess' }, `${nameOf(drawer)} is drawing. Keep guessing!`),
+          h('div', { class: 'row' }, input, h('button', { class: 'btn' }, 'Guess'))), banner, list),
+      update() {
+        const l = S.duel?.live;
+        if (l?.turn === turn && l.art !== painted) { painted = l.art; paint(canvas, decode(painted)); }
+        const hint = S.duel?.hint;
+        mask.textContent = hint?.turn === turn ? hint.mask : '...';
+        update();
+        away.update();
+      },
+    };
+  },
+
+  duelEnd() {
+    const d = S.meta.duel;
+    const per = d.history;
+    const best = Math.max(d.score, box.get('duelBest', 0));
+    const record = d.score >= box.get('duelBest', 0) && d.score > 0;
+    box.set('duelBest', best);
+    const solved = per.filter((p) => p.status === 'solved').length;
+    const title = !solved ? 'Not a single one' : solved === per.length ? 'A perfect duo!' : `${solved} of ${per.length} guessed`;
+    const [a, b] = order();
+    const foot = h('div', { class: 'stack' });
+    const settings = () => db.tx(room('meta'), (m) => (m.phase === 'duelend' ? { ...m, phase: 'lobby' } : undefined)).catch(() => {});
+    return {
+      el: h('section', { class: 'stack' }, topBar(title, 'Pictionary duel'), d.score > 0 && mascot('cheer'),
+        h('div', { class: 'sheet teams' }, h('div', { class: 'team' }, h('span', {}, `${nameOf(a)} and ${nameOf(b)}`), h('b', {}, String(d.score)),
+          h('span', { class: 'tag' }, record ? 'New best!' : `Best ${best}`))),
+        h('ol', { class: 'sheet people duelrows' }, per.map((p) => h('li', {},
+          h('span', { class: 'who' }, `${p.status === 'solved' ? '✓' : '✗'} ${p.answer ?? '?'}`),
+          h('span', { class: 'tag' }, `${nameOf(p.drawer)} drew`), h('b', {}, p.points ? `+${p.points}` : '0')))), foot),
+      update: whenChanged(() => [S.meta.host], () => foot.replaceChildren(...(isHost()
+        ? [button('Rematch with the same crew', startRound), button('Change settings', settings, 'btn quiet')]
+        : [h('p', { class: 'status' }, `Waiting for ${nameOf(S.meta.host)} to start the next game.`)]))),
     };
   },
 

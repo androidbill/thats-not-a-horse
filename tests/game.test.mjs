@@ -163,3 +163,44 @@ test('panic pace shrinks, teams add up, favourites ignore your own strip', () =>
   assert.deepEqual(fav.top, [1]);
   assert.deepEqual(G.favourites(undefined, order), { counts: {}, max: 0, top: [] });
 });
+
+test('duel: needs exactly two, scores faster guesses higher, alternates drawers and ends', () => {
+  const players = { a: { name: 'A', face: 0, joined: 1, online: true }, b: { name: 'B', face: 0, joined: 2, online: true } };
+  const meta = { host: 'a', phase: 'lobby', round: 0, settings: { pace: 'normal' } };
+  assert.equal(G.startDuel(meta, { ...players, c: { name: 'C', face: 0, joined: 3, online: true } }, 0), undefined);
+  assert.equal(G.startDuel(meta, { a: players.a }, 0), undefined);
+  let m = G.startDuel(meta, players, 1000);
+  assert.equal(m.phase, 'duel');
+  delete m.duel.history; // Firebase does not keep empty lists
+  assert.equal(m.duel.drawer, 'a');
+  assert.equal(m.duel.deadline, 1000 + 80000);
+  assert.equal(G.duelEnd(m, 0, 1000 + 79000), undefined, 'not out of time yet');
+  const fast = G.duelSolve(m, 0, 1000 + 8000);
+  const slow = G.duelSolve(m, 0, 1000 + 78000);
+  assert.ok(fast.duel.points > slow.duel.points);
+  assert.equal(G.duelSolve(fast, 0, 9999), undefined, 'a turn only scores once');
+  assert.equal(G.duelNext(fast, 0, fast.duel.nextAt - 1), undefined, 'results stay up a moment');
+  m = G.duelAnswer(fast, 0, 'a cow');
+  m = G.duelNext(m, 0, fast.duel.nextAt);
+  assert.equal(m.duel.drawer, 'b');
+  assert.equal(m.duel.score, fast.duel.points);
+  assert.equal(m.duel.history[0].answer, 'a cow');
+  for (let t = 1; t < G.DUEL_TURNS; t++) {
+    m = G.duelEnd(m, t, m.duel.deadline + 1);
+    m = G.duelNext(m, t, m.duel.nextAt);
+  }
+  assert.equal(m.phase, 'duelend');
+  assert.equal(m.duel.history.length, G.DUEL_TURNS);
+  assert.equal(G.duelEnd({ ...m, phase: 'duel' }, 3, 0, 'pass'), undefined);
+});
+
+test('duel: forgiving guesses and hints', () => {
+  assert.ok(G.closeEnough('FireTruck!', 'a fire truck'));
+  assert.ok(G.closeEnough('fire trick', 'fire truck'));
+  assert.ok(!G.closeEnough('cat', 'car'));
+  assert.ok(!G.closeEnough('', 'cat'));
+  assert.equal(G.maskFor('big cat', 0), '_ _ _   _ _ _');
+  assert.equal(G.maskFor('big cat', 1), 'b _ _   c _ _');
+  assert.ok(G.duelSeconds('panic', 5) < G.duelSeconds('panic', 0));
+  assert.equal(G.duelSeconds('relaxed', 2), 0);
+});

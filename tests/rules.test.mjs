@@ -84,6 +84,21 @@ test('database rules', async () => {
   await yes(call(guest, 'GET', 'rooms/BCDF/fav'), 'read the favourites');
   await yes(call(host, 'PATCH', '', { 'rooms/BCDF/entries': null, 'rooms/BCDF/done': null, 'rooms/BCDF/votes': null, 'rooms/BCDF/fav': null }), 'clear the last round');
 
+  // Pictionary duel
+  await yes(call(host, 'PUT', 'rooms/BCDF/meta/duel', { drawer: host.uid, turn: 0 }), 'start a duel turn');
+  await yes(call(host, 'PUT', 'rooms/BCDF/duel/live', { turn: 0, art: '0,1:1,1,5,5' }), 'drawer streams the drawing');
+  await no(call(guest, 'PUT', 'rooms/BCDF/duel/live', { turn: 0, art: '0,1:1,1,5,5' }), 'guesser drawing for the drawer');
+  await no(call(host, 'PUT', 'rooms/BCDF/duel/live', { turn: 0, art: 'x'.repeat(120001) }), 'oversized live drawing');
+  await yes(call(host, 'PUT', 'rooms/BCDF/duel/hint', { turn: 0, mask: '_ _ _' }), 'drawer sets a hint');
+  await no(call(guest, 'PUT', 'rooms/BCDF/duel/hint', { turn: 0, mask: 'cat' }), 'guesser writing the hint');
+  await yes(call(guest, 'PUT', 'rooms/BCDF/duel/guesses/0/g1', { by: guest.uid, text: 'a cow' }), 'send a guess');
+  await no(call(guest, 'PUT', 'rooms/BCDF/duel/guesses/0/g2', { by: host.uid, text: 'a cow' }), 'guess in someone elses name');
+  await no(call(guest, 'PUT', 'rooms/BCDF/duel/guesses/0/g1', { by: guest.uid, text: 'edited' }), 'editing a sent guess');
+  await no(call(outsider, 'PUT', 'rooms/BCDF/duel/guesses/0/g3', { by: outsider.uid, text: 'hi' }), 'a non-player guessing');
+  await yes(call(guest, 'GET', 'rooms/BCDF/duel'), 'read the duel');
+  await no(call(outsider, 'GET', 'rooms/BCDF/duel'), 'a stranger reading the duel');
+  await yes(call(host, 'PATCH', '', { 'rooms/BCDF/duel': null, 'rooms/BCDF/meta/duel': null }), 'clear the duel');
+
   // Leaving and removing
   await no(call(guest, 'DELETE', `rooms/BCDF/players/${host.uid}`), 'guest removing the host');
   await yes(call(host, 'DELETE', `rooms/BCDF/players/${guest.uid}`), 'host removing a guest');

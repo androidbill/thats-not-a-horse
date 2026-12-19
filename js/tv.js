@@ -56,7 +56,7 @@ export async function startTv({ db, code, box, link, version }) {
     } catch (e) { console.warn('tv', e); picker('Could not connect to that room.'); return; }
     T = {};
     key = '';
-    for (const name of ['meta', 'players', 'done', 'votes', 'fav']) {
+    for (const name of ['meta', 'players', 'done', 'votes', 'fav', 'duel']) {
       offs.push(db.on(`rooms/${code}/${name}`, (v) => { T[name] = v; if (name === 'meta' && v === null) closed(); else render(); }));
     }
     timer = setInterval(() => view?.update?.(), 250);
@@ -93,7 +93,7 @@ export async function startTv({ db, code, box, link, version }) {
         list.replaceChildren(chips(ids));
         const st = T.meta?.settings ?? {};
         const online = ids.filter((id) => T.players[id].online).length;
-        const short = G.MIN_PLAYERS - online;
+        const short = (st.game === 'duel' ? 2 : G.MIN_PLAYERS) - online;
         status.textContent = `${PACKS[st.pack]?.label ?? 'Everyday silly'} · ${G.MODES[st.mode ?? 'classic'] ?? 'Classic'} · ${G.PACE[st.pace]?.label ?? 'Normal'}. ${
           short > 0 ? `Waiting for ${short} more player${short > 1 ? 's' : ''}.` : `Waiting for ${nameOf(T.meta?.host)} to start.`}`;
       },
@@ -203,13 +203,59 @@ export async function startTv({ db, code, box, link, version }) {
     };
   }
 
+  function duel() {
+    const { turn, turns, drawer } = T.meta.duel;
+    const canvas = h('canvas', { width: 1000, height: 1000, role: 'img', 'aria-label': 'The live drawing' });
+    const mask = h('p', { class: 'tv-mask' });
+    const head = h('h1', {});
+    const clock = h('p', { class: 'tv-clock', role: 'timer' });
+    const list = h('ul', { class: 'tv-guesses' });
+    const result = h('p', { class: 'tv-say', role: 'status' });
+    let painted = null;
+    let celebrated = false;
+    paint(canvas, []);
+    return {
+      el: h('section', { class: 'tv tv-duel' }, canvas,
+        h('div', {}, h('p', { class: 'tv-step' }, `Turn ${turn + 1} of ${turns}`), head, mask, clock, result, list)),
+      update() {
+        const d = T.meta.duel;
+        const l = T.duel?.live;
+        if (l?.turn === turn && l.art !== painted) { painted = l.art; paint(canvas, decode(painted)); }
+        head.textContent = `${nameOf(drawer)} is drawing · score ${d.score}`;
+        const hint = T.duel?.hint;
+        mask.textContent = d.answer ? d.answer : hint?.turn === turn ? hint.mask : '';
+        const left = d.status === 'live' && d.deadline ? Math.max(0, Math.ceil((d.deadline - db.now()) / 1000)) : null;
+        clock.textContent = left ?? '';
+        clock.hidden = left === null;
+        const guesses = Object.values(T.duel?.guesses?.[turn] ?? {});
+        list.replaceChildren(...guesses.slice(-6).map((g) => h('li', {}, `${nameOf(g.by)}: ${g.text}`)));
+        result.textContent = d.status === 'solved' ? `🎉 Got it! +${d.points} each` : d.status === 'timeout' ? "⏱ Time's up" : d.status === 'pass' ? 'Passed' : '';
+        if (d.status === 'solved' && !celebrated) { celebrated = true; sfx('win'); confetti(); }
+      },
+    };
+  }
+
+  function duelEnd() {
+    const d = T.meta.duel;
+    const [a, b] = order();
+    const solved = d.history.filter((p) => p.status === 'solved').length;
+    if (d.score > 0) { sfx('win'); confetti(); }
+    return {
+      el: h('section', { class: 'tv tv-scores' }, d.score > 0 && mascot('cheer'),
+        h('h1', {}, `${nameOf(a)} and ${nameOf(b)}: ${d.score} points`), h('p', { class: 'tv-step' }, `${solved} of ${d.history.length} guessed`),
+        h('ol', { class: 'tv-rank', style: `--n:${d.history.length}` }, d.history.map((p) => h('li', {},
+          h('span', { class: 'who' }, `${p.status === 'solved' ? '✓' : '✗'} ${p.answer ?? '?'}`), h('span', { class: 'tag' }, `${nameOf(p.drawer)} drew`), h('b', {}, p.points ? `+${p.points}` : '0')))),
+        h('p', { class: 'tv-say' }, `${nameOf(T.meta.host)} can start the next game from their phone.`)),
+    };
+  }
+
   function render() {
     const m = T.meta;
     if (!m || !T.players) return;
-    const next = m.phase === 'lobby' ? 'lobby' : m.phase === 'play' ? `play:${m.round}:${m.step}` : m.phase === 'reveal' ? `reveal:${m.round}:${m.reveal.chain}` : `scores:${m.round}`;
+    const next = m.phase === 'lobby' ? 'lobby' : m.phase === 'duel' ? `duel:${m.round}:${m.duel.turn}` : m.phase === 'duelend' ? `duelEnd:${m.round}` : m.phase === 'play' ? `play:${m.round}:${m.step}` : m.phase === 'reveal' ? `reveal:${m.round}:${m.reveal.chain}` : `scores:${m.round}`;
     if (next !== key) {
       key = next;
-      view = { lobby, play, reveal, scores }[next.split(':')[0]]();
+      view = { lobby, play, reveal, scores, duel, duelEnd }[next.split(':')[0]]();
       root.replaceChildren(view.el);
     }
     view.update?.();

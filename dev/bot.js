@@ -94,3 +94,46 @@ export async function round() {
 }
 
 export async function play() { const code = await join(); return { code, ...(await round()) }; }
+
+// Plays a Pictionary duel between two phones that have already joined (use table.html?n=2 and await bot.join()).
+export async function duel({ miss = false } = {}) {
+  const all = docs();
+  const pick = (legend, text) => {
+    const f = [...all[0].querySelectorAll('fieldset.choice')].find((x) => x.querySelector('legend').textContent === legend);
+    [...f.querySelectorAll('label')].find((l) => l.textContent.trim() === text).querySelector('input').click();
+  };
+  pick('Game', 'Pictionary duel (2 players)');
+  await sleep(500);
+  await press(all[0], /Start the game/);
+  const log = [];
+  for (let turn = 0; turn < 6; turn++) {
+    await until(`turn ${turn}`, () => all.some((d) => screenOf(d) === 'duelDraw') && all.some((d) => screenOf(d) === 'duelGuess')
+      && all.find((d) => screenOf(d) === 'duelDraw').querySelector('.top .note')?.textContent.startsWith(`Turn ${turn + 1} of`));
+    const drawer = all.find((d) => screenOf(d) === 'duelDraw');
+    const guesser = all.find((d) => screenOf(d) === 'duelGuess');
+    const phrase = drawer.querySelector('.phrase').textContent;
+    scribble(drawer, turn + 2);
+    await until('guesser sees the drawing', () => {
+      const px = guesser.querySelector('canvas.page').getContext('2d').getImageData(0, 0, 1000, 1000).data;
+      for (let k = 0; k < px.length; k += 4) if (px[k + 3] > 200 && (px[k] < 235 || px[k + 1] < 235 || px[k + 2] < 235)) return true;
+      return false;
+    }, 8000).catch(() => { throw new Error('guesser never saw the strokes'); });
+    const hint = guesser.querySelector('.mask').textContent;
+    if (miss && turn === 1) { // let this one run out via Pass
+      await press(drawer, /^Pass$/);
+      await until('pass result', () => /passed/.test(guesser.querySelector('.verdict').textContent));
+      log.push({ phrase, hint, result: guesser.querySelector('.verdict').textContent });
+    } else {
+      guesser.getElementById('guess').value = 'definitely wrong zebra';
+      await press(guesser, /^Guess$/);
+      await until('wrong guess shown to the drawer', () => /zebra/.test(drawer.querySelector('.duelguesses').textContent));
+      guesser.getElementById('guess').value = phrase.toUpperCase();
+      await press(guesser, /^Guess$/);
+      await until('solved', () => /got it/i.test(guesser.querySelector('.verdict').textContent));
+      await until('answer shown', () => /It was/.test(guesser.querySelector('.verdict').textContent), 5000).catch(() => {});
+      log.push({ phrase, hint, result: guesser.querySelector('.verdict').textContent, drawerSees: drawer.querySelector('.verdict').textContent });
+    }
+  }
+  await until('end screen', () => all.every((d) => screenOf(d) === 'duelEnd'), 20000);
+  return { log, title: all[0].querySelector('h1').textContent, score: all[0].querySelector('.team b').textContent, rows: [...all[0].querySelectorAll('.duelrows li')].map((li) => li.textContent) };
+}

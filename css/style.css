@@ -364,3 +364,15 @@ body[data-screen=tv] { --ground: var(--cobalt); }
   *, *::before, *::after { animation-iteration-count: 1 !important; animation-duration: .01ms !important; animation-delay: 0s !important; transition: none !important; }
   .float { animation: none !important; }
 }
+
+/* Pictionary duel */
+.mask { text-align: center; font-size: 1.7rem; font-weight: 800; letter-spacing: .08em; white-space: pre-wrap; overflow-wrap: anywhere; min-height: 1.4em; }
+.duelguesses { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.duelguesses li { padding: 6px 10px; border-radius: 10px; background: color-mix(in srgb, currentColor 8%, transparent); overflow-wrap: anywhere; }
+canvas.page.locked { pointer-events: none; opacity: .85; }
+.duelrows .who { white-space: normal; }
+.tv-duel { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 32vw); gap: 3vmin; align-items: center; height: 100dvh; padding: 3vmin; box-sizing: border-box; }
+.tv-duel canvas { width: min(88dvh, 100%); aspect-ratio: 1; background: #fff; border-radius: 2vmin; justify-self: center; }
+.tv-duel .tv-mask { font-size: 5vmin; font-weight: 800; letter-spacing: .1em; white-space: pre-wrap; }
+.tv-duel .tv-guesses { list-style: none; padding: 0; margin: 0; display: grid; gap: 1vmin; font-size: 3vmin; }
+.tv-duel .tv-guesses li { background: rgba(255,255,255,.14); padding: 1vmin 2vmin; border-radius: 1.5vmin; overflow-wrap: anywhere; }

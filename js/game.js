@@ -1,5 +1,6 @@
 // Pure game rules. No DOM and no network, so everything here can be unit tested.
 export const MIN_PLAYERS = 3;
+export const DUEL_TURNS = 6; // Pictionary duel: exactly two players, three turns drawing each
 export const MAX_PLAYERS = 12;
 const MAX_TURNS = 8;
 
@@ -157,3 +158,79 @@ export function uniqueName(name, taken) {
     if (!used.has(next.toLowerCase())) return next;
   }
 }
+
+// ---------- Pictionary duel (exactly two players) ----------
+// One draws a secret phrase while the other watches it appear and types guesses. Faster guesses score more,
+// and both players get the same points, so the pair are playing together against the clock.
+export const duelSeconds = (pace, turn) => {
+  const p = PACE[pace] ?? PACE.normal;
+  if (!p.draw) return 0;
+  return p.shrinks ? Math.max(15, Math.round(p.draw * Math.max(0.4, 1 - 0.12 * turn))) : p.draw;
+};
+export const duelPoints = (left, total) => (total > 0 ? 2 + Math.round(3 * Math.max(0, Math.min(1, left / total))) : 3);
+
+export function startDuel(meta, players, now) {
+  const order = Object.keys(players)
+    .filter((id) => players[id].online)
+    .sort((a, b) => players[a].joined - players[b].joined || (a < b ? -1 : 1));
+  if (order.length !== 2) return undefined;
+  const roster = Object.fromEntries(order.map((id) => [id, { name: players[id].name, face: players[id].face }]));
+  const secs = duelSeconds(meta.settings.pace, 0);
+  return {
+    ...meta, teams: null, phase: 'duel', round: (meta.round ?? 0) + 1, order, roster, reveal: null, deadline: 0,
+    duel: { turn: 0, turns: DUEL_TURNS, drawer: order[0], status: 'live', score: 0, started: now, deadline: secs ? now + secs * 1000 : 0, history: [] },
+  };
+}
+const duelLive = (meta, turn) => meta?.phase === 'duel' && meta.duel?.turn === turn;
+// Guessed: both players score. Returns undefined if the turn was already settled.
+export function duelSolve(meta, turn, now) {
+  if (!duelLive(meta, turn) || meta.duel.status !== 'live') return undefined;
+  const d = meta.duel;
+  const total = duelSeconds(meta.settings.pace, turn) * 1000;
+  const points = duelPoints(d.deadline ? d.deadline - now : 0, total);
+  return { ...meta, duel: { ...d, status: 'solved', points, score: d.score + points, nextAt: now + 5000 } };
+}
+// Ran out of time, or the drawer passed.
+export function duelEnd(meta, turn, now, status = 'timeout') {
+  if (!duelLive(meta, turn) || meta.duel.status !== 'live') return undefined;
+  if (status === 'timeout' && (!meta.duel.deadline || now < meta.duel.deadline)) return undefined;
+  return { ...meta, duel: { ...meta.duel, status, points: 0, nextAt: now + 5000 } };
+}
+export function duelAnswer(meta, turn, text) {
+  if (!duelLive(meta, turn) || meta.duel.status === 'live' || meta.duel.answer) return undefined;
+  return { ...meta, duel: { ...meta.duel, answer: String(text).slice(0, 80) } };
+}
+export function duelNext(meta, turn, now) {
+  if (!duelLive(meta, turn) || meta.duel.status === 'live' || now < meta.duel.nextAt) return undefined;
+  const d = meta.duel;
+  const history = [...(d.history ?? []), { drawer: d.drawer, status: d.status, points: d.points ?? 0, answer: d.answer ?? null }];
+  if (turn + 1 >= d.turns) return { ...meta, phase: 'duelend', deadline: 0, duel: { ...d, history, status: 'over' } };
+  const secs = duelSeconds(meta.settings.pace, turn + 1);
+  return { ...meta, duel: { turn: turn + 1, turns: d.turns, drawer: meta.order[(turn + 1) % 2], status: 'live', score: d.score, started: now, deadline: secs ? now + secs * 1000 : 0, history } };
+}
+
+// Hint for the guesser: blanks, then the first letters of each word, then the last letters too.
+export const maskFor = (text, level) => String(text ?? '').split(' ').map((w) => [...w].map((c, i, a) => {
+  if (!/[\p{L}\p{N}]/u.test(c)) return c;
+  return (level >= 1 && i === 0) || (level >= 2 && i === a.length - 1 && a.length > 2) ? c : '_';
+}).join(' ')).join('   ');
+
+const distance = (a, b) => {
+  const row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    let prev = row[0];
+    row[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const keep = row[j];
+      row[j] = Math.min(row[j] + 1, row[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = keep;
+    }
+  }
+  return row[b.length];
+};
+// Forgiving: ignores case, spacing, "a/the" and a small typo.
+export const closeEnough = (guess, answer) => {
+  const [a, b] = [plain(guess).replace(/ /g, ''), plain(answer).replace(/ /g, '')];
+  if (!a || !b) return false;
+  return a === b || distance(a, b) <= (b.length >= 10 ? 2 : b.length >= 5 ? 1 : 0);
+};
