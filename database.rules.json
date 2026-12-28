@@ -21,6 +21,44 @@
         "$other": { ".validate": false }
       }
     },
+    "clubs": {
+      "$id": {
+        ".read": "auth != null && $id.matches(/^[a-z0-9]{20}$/)",
+        "games": {
+          "$key": {
+            ".write": "auth != null && $id.matches(/^[a-z0-9]{20}$/) && !data.exists() && newData.exists()",
+            ".validate": "newData.hasChildren(['at', 'kind', 'people'])"
+          }
+        },
+        "fame": {
+          "$key": {
+            ".write": "auth != null && $id.matches(/^[a-z0-9]{20}$/) && (!data.exists() || !newData.exists())",
+            ".validate": "newData.hasChildren(['at', 'title', 'pages'])",
+            "at": { ".validate": "newData.isNumber()" },
+            "title": { ".validate": "newData.isString() && newData.val().length <= 60" },
+            "pages": { ".validate": "newData.isString() && newData.val().length <= 600000" },
+            "$other": { ".validate": false }
+          }
+        },
+        "daily": {
+          "$date": { "$uid": {
+            ".write": "auth != null && $id.matches(/^[a-z0-9]{20}$/) && auth.uid === $uid",
+            ".validate": "newData.hasChildren(['name', 'face', 'art'])",
+            "name": { ".validate": "newData.isString() && newData.val().length <= 16" },
+            "face": { ".validate": "newData.isNumber()" },
+            "art": { ".validate": "newData.isString() && newData.val().length <= 120000" },
+            "$other": { ".validate": false }
+          } }
+        },
+        "dvote": {
+          "$date": { "$uid": {
+            ".write": "auth != null && $id.matches(/^[a-z0-9]{20}$/) && auth.uid === $uid",
+            ".validate": "newData.isString() && newData.val().length <= 128"
+          } }
+        },
+        "$other": { ".validate": false }
+      }
+    },
     "rooms": {
       "$code": {
         ".write": "auth != null && !newData.exists() && (data.child('players').child(auth.uid).exists() || root.child('index').child($code).val() < now - 86400000)",

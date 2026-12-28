@@ -72,7 +72,7 @@ export function startRound(meta, players, now) {
   const roster = Object.fromEntries(order.map((id) => [id, { name: players[id].name, face: players[id].face }]));
   const teams = meta.settings?.teams === 'two' ? Object.fromEntries(order.map((id, i) => [id, i % 2])) : null;
   return {
-    ...meta, teams, phase: 'play', round: (meta.round ?? 0) + 1, step: 0, order, roster,
+    ...meta, teams, started: now, phase: 'play', round: (meta.round ?? 0) + 1, step: 0, order, roster,
     turns: turnsFor(order.length), deadline: deadlineFor(meta.settings.pace, 0, now), reveal: null,
   };
 }
@@ -177,7 +177,7 @@ export function startDuel(meta, players, now) {
   const roster = Object.fromEntries(order.map((id) => [id, { name: players[id].name, face: players[id].face }]));
   const secs = duelSeconds(meta.settings.pace, 0);
   return {
-    ...meta, teams: null, phase: 'duel', round: (meta.round ?? 0) + 1, order, roster, reveal: null, deadline: 0,
+    ...meta, teams: null, started: now, phase: 'duel', round: (meta.round ?? 0) + 1, order, roster, reveal: null, deadline: 0,
     duel: { turn: 0, turns: DUEL_TURNS, drawer: order[0], status: 'live', score: 0, started: now, deadline: secs ? now + secs * 1000 : 0, history: [] },
   };
 }

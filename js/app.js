@@ -7,6 +7,7 @@ import { createPad, decode, paint, replay, INKS, INK_ORDER, PEN_SIZES, TOOLS, ER
 import { h, s, real, face, randomFace } from './dom.js';
 import { logo, mascot } from './logo.js';
 import { VERSION } from './version.js';
+import * as C from './club.js';
 import { settings as prefs, setSetting, applyTheme, THEMES, sfx, buzz, confetti, funName } from './fx.js';
 
 const query = new URLSearchParams(location.search);
@@ -86,7 +87,7 @@ async function createRoom(wanted = null) {
       if (db.kind === 'practice' && await db.get(`rooms/${code}/meta`)) { if (wanted) throw new Error('taken'); continue; }
       await db.update({
         [`index/${code}`]: db.serverTime(),
-        [`rooms/${code}/meta`]: { host: db.uid, phase: 'lobby', round: 0, settings: { pack: 'family', pace: 'normal', mode: 'classic', custom: '' } },
+        [`rooms/${code}/meta`]: { host: db.uid, club: clubForNewRoom(wanted), phase: 'lobby', round: 0, settings: { pack: 'family', pace: 'normal', mode: 'classic', custom: '' } },
         [`rooms/${code}/players/${db.uid}`]: { name: me.name, face: me.face, joined: db.now(), online: true },
       });
       db.tidy(code).catch((e) => console.warn('tidy', e));
@@ -103,6 +104,20 @@ async function openOurRoom(code) {
   try { await createRoom(code); } catch { await joinRoom(code); }
 }
 const ourRoom = () => box.get('friends');
+// "Our room" carries its group's memory with it. Other rooms share the host phone's own.
+function clubForNewRoom(wanted) {
+  if (wanted && C.isClubId(box.get('friendsClub'))) return box.get('friendsClub');
+  let mine = box.get('myClub');
+  if (!C.isClubId(mine)) box.set('myClub', (mine = C.newClubId()));
+  return mine;
+}
+function rememberClub(meta) {
+  if (!C.isClubId(meta?.club)) return;
+  if (ourRoom() === S.code) box.set('friendsClub', meta.club);
+  const names = Object.values(S.players ?? {}).map((p) => p.name).slice(0, 6);
+  const rest = box.get('clubs', []).filter((c) => c.id !== meta.club);
+  box.set('clubs', [{ id: meta.club, code: S.code, names, at: Date.now() }, ...rest].slice(0, 6));
+}
 function tvDialog() {
   const url = `${siteLink()}?tv=${S.code ?? ''}`;
   dialog('Show the game on a TV', h('div', { class: 'stack' },
@@ -119,8 +134,8 @@ function tvHelp() {
     [['Open the TV screen', () => { location.href = `${siteLink()}?tv=1`; }, 'btn']]);
 }
 function toggleOurRoom() {
-  if (ourRoom() === S.code) { box.del('friends'); toast('Forgotten. Your next room will be a new one.'); }
-  else { box.set('friends', S.code); toast(`${S.code} is now your room. It shows on the home screen.`); }
+  if (ourRoom() === S.code) { box.del('friends'); box.del('friendsClub'); toast('Forgotten. Your next room will be a new one.'); }
+  else { box.set('friends', S.code); box.set('friendsClub', S.meta?.club ?? null); toast(`${S.code} is now your room. It shows on the home screen.`); }
 }
 async function joinRoom(raw) {
   const code = G.cleanCode(raw);
@@ -149,7 +164,10 @@ function enter(code) {
     if (v?.[db.uid]) S.joined = true;
     else if (S.joined) exitRoom('You are no longer in that room.');
   });
-  watch('meta', (v) => { if (!v && S.joined) exitRoom('That room has closed.'); });
+  watch('meta', (v) => {
+    if (!v && S.joined) exitRoom('That room has closed.');
+    else if (v && S.players) rememberClub(v);
+  });
   watch('done');
   watch('votes');
   watch('fav');
@@ -194,6 +212,7 @@ async function startRound() {
     const make = S.meta.settings.game === 'duel' ? G.startDuel : G.startRound;
     if (!make(S.meta, S.players, 0)) { toast(make === G.startDuel ? 'A duel needs exactly 2 players online.' : `You need at least ${G.MIN_PLAYERS} players online.`); return; }
     // Nobody writes pages between rounds, so this is the safe moment to clear the last one.
+    if (round && phase !== 'lobby') await keepFavourites().catch((e) => console.warn('hall of fame', e));
     if (round) await db.update({ [room('entries')]: null, [room('done')]: null, [room('votes')]: null, [room('fav')]: null, [room('duel')]: null });
     await db.tx(room('meta'), (m) => (m.round === round && m.phase === phase ? make(m, S.players, db.now()) : undefined));
   } catch (e) {
@@ -201,6 +220,35 @@ async function startRound() {
     toast('Could not start the round. Try again.');
   } finally { S.starting = false; }
 }
+
+// ---------- the group's long memory ----------
+const club = (p) => (C.isClubId(S.meta?.club) ? `clubs/${S.meta.club}/${p}` : null);
+// Write once: several phones may try, the first one wins.
+async function keep(path, value) {
+  try { if (await db.get(path)) return false; await db.update({ [path]: value }); return true; } catch { return false; }
+}
+async function recordGame() {
+  const m = S.meta;
+  const path = club(`games/${C.gameKey(m)}`);
+  if (!path || S.recorded === path || myIndex() < 0) return;
+  S.recorded = path;
+  if (m.phase === 'duelend') { await keep(path, C.duelRecord(m, db.now())); return; }
+  const [entries, votes] = await Promise.all([db.get(room(`entries/${m.round}`)), db.get(room(`votes/${m.round}`))]);
+  if (!entries) return;
+  const record = C.chainRecord(m, entries, votes, db.now());
+  await keep(path, record);
+  // The strip with the most stickers goes straight into the Hall of Fame.
+  const best = record.strips.reduce((b, s, i) => (s.st > (record.strips[b]?.st ?? 0) ? i : b), -1);
+  if (best >= 0) await keep(club(`fame/${C.fameKey(m, best)}`), C.fameRecord(m, best, entries[best], db.now()));
+}
+async function keepFavourites() {
+  const m = S.meta;
+  const top = G.favourites(S.fav?.[m.round], order()).top;
+  if (!top.length || !club('fame')) return;
+  const entries = await db.get(room(`entries/${m.round}`));
+  await Promise.all(top.map((c) => keep(club(`fame/${C.fameKey(m, c)}`), C.fameRecord(m, c, entries?.[c], db.now()))));
+}
+const finishNight = () => db.tx(room('meta'), (m) => (m.phase === 'scores' || m.phase === 'duelend' ? { ...m, phase: 'finale' } : undefined)).catch(() => {});
 
 // ---------- playing a turn ----------
 async function submit(entry, round = S.meta.round, step = S.meta.step) {
@@ -303,6 +351,7 @@ function viewKey() {
   if (!m || !S.players) return 'loading';
   if (m.phase === 'lobby') return 'lobby';
   if (m.phase === 'scores') return `scores:${m.round}`;
+  if (m.phase === 'finale') return `finale:${m.round}`;
   if (m.phase === 'duelend') return `duelEnd:${m.round}`;
   if (m.phase === 'duel') return myIndex() < 0 ? `watch:${m.round}` : `${m.duel.drawer === db.uid ? 'duelDraw' : 'duelGuess'}:${m.round}:${m.duel.turn}`;
   if (m.phase === 'reveal') return `reveal:${m.round}:${m.reveal.chain}`;
@@ -330,7 +379,7 @@ function render() {
 const topBar = (title, note) => h('header', { class: 'top' },
   h('div', {}, h('h1', {}, title), (note || teamLine()) && h('p', { class: 'note' }, [note, teamLine()].filter(Boolean).join(' · '))),
   button('Menu', () => dialog(`Room ${S.code}`, h('p', {}, `Hosted by ${nameOf(S.meta?.host)}. Version ${VERSION}.`),
-    [['How to play', howTo, 'btn quiet'], ['Settings', settingsDialog, 'btn quiet'], [ourRoom() === S.code ? 'Forget our room' : 'Make this our room', toggleOurRoom, 'btn quiet'], ['Show on a TV', tvDialog, 'btn quiet'], ['Leave room', askLeave, 'btn quiet']]), 'btn small quiet'));
+    [['How to play', howTo, 'btn quiet'], ['Hall of Fame', () => hallDialog(S.meta?.club), 'btn quiet'], ['Settings', settingsDialog, 'btn quiet'], [ourRoom() === S.code ? 'Forget our room' : 'Make this our room', toggleOurRoom, 'btn quiet'], ['Show on a TV', tvDialog, 'btn quiet'], ['Leave room', askLeave, 'btn quiet']]), 'btn small quiet'));
 const teamOf = (id) => (S.meta?.phase !== 'lobby' && S.meta?.teams?.[id] !== undefined ? G.TEAMS[S.meta.teams[id]] : null);
 const teamLine = () => { const t = teamOf(db.uid); return t ? `${t.dot} ${t.name}` : ''; };
 const personRow = (id, extra) => h('li', { class: S.players?.[id]?.online ? null : 'away' },
@@ -441,7 +490,13 @@ function galleryFor(round) {
       const t = { chain, count, vote, el: h('li', { class: 'tile' }, thumb,
         h('p', { class: 'by' }, `${nameOf(id)}'s strip`),
         h('p', { class: 'says' }, `"${pages[0]?.text ?? '...'}" became "${pages[turns]?.text ?? '...'}"`),
-        h('div', { class: 'row' }, vote, button('Save', () => save(chain, pages), 'btn small quiet'), count)) };
+        h('div', { class: 'row' }, vote, button('Save', () => save(chain, pages), 'btn small quiet'),
+          club('fame') && myIndex() >= 0 && button('Keep', async (e) => {
+            const b = e.currentTarget;
+            b.disabled = true;
+            await keep(club(`fame/${C.fameKey(S.meta, chain)}`), C.fameRecord(S.meta, chain, pages, db.now()));
+            b.textContent = 'In the Hall';
+          }, 'btn small quiet'), count)) };
       tiles.push(t);
       list.append(t.el);
     });
@@ -489,6 +544,86 @@ function awayBox() {
   return { el, update };
 }
 
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const andList = (names) => (names.length > 3 ? `${names.length}-way tie` : names.join(' and '));
+function finaleCards(f) {
+  if (!f.rounds) return [h('p', { class: 'lead' }, 'Nothing to report. Play a round first.')];
+  const card = (icon, what, who, note) => h('div', { class: 'sheet prize' }, h('span', { class: 'big', 'aria-hidden': 'true' }, icon),
+    h('div', {}, h('p', { class: 'note' }, what), h('b', {}, who), note && h('p', { class: 'note' }, note)));
+  return [
+    f.champion && card('🏆', "Tonight's champion", andList(f.champion.names), plural(f.champion.count, 'sticker')),
+    f.artist && card('🎨', 'Best artist', andList(f.artist.names), `${plural(f.artist.count, 'sticker')} for drawings`),
+    f.guesser && card('😂', 'Funniest guesser', andList(f.guesser.names), `${plural(f.guesser.count, 'sticker')} for guesses`),
+    f.top && card('⭐', 'Strip of the night', `${f.top.owner}'s strip`, `"${f.top.first}" became "${f.top.last}"`),
+    f.wreck && card('🚂', 'Biggest trainwreck', `"${f.wreck.first}"`, `ended up as "${f.wreck.last}"`),
+    f.duo && card('🤝', 'Best duo', f.duo.names.join(' and '), `${f.duo.score} points`),
+    !f.champion && !f.duo && !f.wreck && h('p', { class: 'lead' }, 'No stickers tonight. Be nicer to each other.'),
+  ];
+}
+
+// The Hall of Fame: saved strips and the season table for a group, kept after the room is gone.
+function hallDialog(chosen) {
+  const clubs = box.get('clubs', []);
+  let id = C.isClubId(chosen) ? chosen : clubs[0]?.id;
+  if (!id) { dialog('Hall of Fame', h('p', {}, 'Nothing here yet. Play a round with your group and the best strips are kept here.')); return; }
+  let tab = 'strips';
+  const body = h('div', { class: 'stack hall' });
+  const pick = (options, value, onpick) => h('div', { class: 'tabs', role: 'tablist' }, options.map(([v, label]) =>
+    button(label, () => onpick(v), v === value ? 'btn small' : 'btn small quiet', { role: 'tab', 'aria-selected': String(v === value) })));
+  const strip = (f) => {
+    const pages = C.famePages(f);
+    const holder = h('ol', { class: 'fame-pages' });
+    const open = () => {
+      if (holder.childElementCount) return;
+      holder.replaceChildren(...pages.map((p) => {
+        let shown;
+        if (p.type === 'draw' && p.art !== undefined) { shown = h('canvas', { width: 600, height: 600, role: 'img', 'aria-label': `A drawing by ${p.by}` }); paint(shown, decode(p.art)); }
+        else shown = h('p', {}, p.missing ? '(ran out of time)' : p.text);
+        return h('li', {}, h('p', { class: 'note' }, `${p.by} ${{ phrase: 'started with', draw: 'drew', guess: 'guessed' }[p.type] ?? ''}`), shown);
+      }));
+    };
+    return h('details', { class: 'fame', ontoggle: open },
+      h('summary', {}, h('b', {}, f.title), h('span', { class: 'note' }, ` ${new Date(f.at).toLocaleDateString()}`),
+        h('span', { class: 'says' }, `"${pages[0]?.text ?? '...'}" became "${pages.at(-1)?.text ?? '...'}"`)),
+      holder, button('Remove from the Hall', async (e) => {
+        const holderEl = e.currentTarget.closest('details');
+        await db.update({ [`clubs/${id}/fame/${f.key}`]: null }).then(() => holderEl.remove()).catch(() => toast('Could not remove it.'));
+      }, 'link'));
+  };
+  const seasonTable = (games) => {
+    const months = [...new Set(games.map((g) => C.monthOf(g.at)))].sort().reverse();
+    if (!months.length) return [h('p', {}, 'No finished games yet.')];
+    return months.map((m, i) => {
+      const t = C.table(games.filter((g) => C.monthOf(g.at) === m));
+      const current = m === C.monthOf(db.now());
+      return h('section', { class: 'stack' }, h('h3', {}, C.monthName(m)),
+        !current && t.rows[0]?.pts > 0 && h('p', {}, `🏆 Champion: ${t.rows[0].name}`),
+        (current || i === 0) && t.rows.length > 0 && h('table', { class: 'season' },
+          h('thead', {}, h('tr', {}, ['Player', 'Stickers', 'Wins', 'Rounds'].map((c) => h('th', {}, c)))),
+          h('tbody', {}, t.rows.map((r, k) => h('tr', {}, h('td', {}, `${current && k === 0 && r.pts > 0 ? '👑 ' : ''}${r.name}`), h('td', {}, String(r.pts)), h('td', {}, String(r.wins)), h('td', {}, String(r.rounds)))))),
+        t.duos[0] && h('p', { class: 'note' }, `Best duo: ${t.duos[0].names.join(' and ')}, ${t.duos[0].score} points`));
+    });
+  };
+  let load = 0;
+  const draw = async () => {
+    const mine = ++load;
+    const head = [
+      clubs.length > 1 && pick(clubs.map((c) => [c.id, c.names?.slice(0, 3).join(', ') || c.code]), id, (v) => { id = v; draw(); }),
+      pick([['strips', 'Best strips'], ['season', 'Season table']], tab, (v) => { tab = v; draw(); }),
+    ];
+    body.replaceChildren(...real([...head, h('p', { role: 'status' }, 'Loading...')]));
+    try {
+      const node = await db.get(`clubs/${id}/${tab === 'strips' ? 'fame' : 'games'}`);
+      if (mine !== load) return;
+      const list = C.listOf(node);
+      body.replaceChildren(...real([...head, tab === 'season' ? seasonTable(list)
+        : list.length ? list.reverse().slice(0, 40).map(strip) : h('p', {}, 'No strips saved yet. The most-stickered one each round lands here, and you can press Keep on any other.')]));
+    } catch (e) { console.warn('hall', e); if (mine === load) body.replaceChildren(...real([...head, h('p', {}, 'Could not load it. Check your connection.')])); }
+  };
+  draw();
+  dialog('Hall of Fame', body);
+}
+
 const SCREENS = {
   loading: () => ({ el: h('section', { class: 'middle' }, logo(), h('p', { role: 'status' }, 'Connecting...')) }),
 
@@ -533,7 +668,7 @@ const SCREENS = {
       h('div', { class: 'sheet stack' },
         h('div', { class: 'field' }, h('label', { for: 'name' }, 'Your name'), h('div', { class: 'row' }, faceBtn, name)),
         linked ? [joinForm, start] : [ours, start, joinForm], error),
-      h('div', { class: 'links' }, button('How to play', howTo, 'link'), button('Use as a TV', tvHelp, 'link'),
+      h('div', { class: 'links' }, button('Hall of Fame', () => hallDialog(box.get('friendsClub')), 'link'), button('How to play', howTo, 'link'), button('Use as a TV', tvHelp, 'link'),
         !standalone && button('Add to home screen', () => {
           if (installPrompt) installGame(); else installHelp();
         }, 'link')),
@@ -849,6 +984,7 @@ const SCREENS = {
     const [a, b] = order();
     const foot = h('div', { class: 'stack' });
     const settings = () => db.tx(room('meta'), (m) => (m.phase === 'duelend' ? { ...m, phase: 'lobby' } : undefined)).catch(() => {});
+    recordGame().catch((e) => console.warn('record', e));
     return {
       el: h('section', { class: 'stack' }, topBar(title, 'Pictionary duel'), d.score > 0 && mascot('cheer'),
         h('div', { class: 'sheet teams' }, h('div', { class: 'team' }, h('span', {}, `${nameOf(a)} and ${nameOf(b)}`), h('b', {}, String(d.score)),
@@ -857,8 +993,28 @@ const SCREENS = {
           h('span', { class: 'who' }, `${p.status === 'solved' ? '✓' : '✗'} ${p.answer ?? '?'}`),
           h('span', { class: 'tag' }, `${nameOf(p.drawer)} drew`), h('b', {}, p.points ? `+${p.points}` : '0')))), foot),
       update: whenChanged(() => [S.meta.host], () => foot.replaceChildren(...(isHost()
-        ? [button('Rematch with the same crew', startRound), button('Change settings', settings, 'btn quiet')]
+        ? [button('Rematch with the same crew', startRound), button('Finish the night', finishNight, 'btn quiet'), button('Change settings', settings, 'btn quiet')]
         : [h('p', { class: 'status' }, `Waiting for ${nameOf(S.meta.host)} to start the next game.`)]))),
+    };
+  },
+
+  finale() {
+    const body = h('div', { class: 'stack' }, h('p', { class: 'lead', role: 'status' }, 'Counting up the night...'));
+    const foot = h('div', { class: 'stack' });
+    const back = () => db.tx(room('meta'), (m) => (m.phase === 'finale' ? { ...m, phase: 'lobby' } : undefined)).catch(() => {});
+    // Give the last round's record a moment to arrive before adding up.
+    setTimeout(async () => {
+      const games = C.listOf(club('games') ? await db.get(club('games')).catch(() => null) : null);
+      const f = C.finale(games, db.now());
+      body.replaceChildren(...real(finaleCards(f)));
+      if (f.champion) { sfx('win'); if (!calm()) confetti(); }
+    }, 900);
+    return {
+      el: h('section', { class: 'stack' }, topBar("That's the night", 'The awards show'), mascot('cheer'), body,
+        button('Hall of Fame', () => hallDialog(S.meta.club), 'btn quiet'), foot),
+      update: whenChanged(() => [S.meta.host], () => foot.replaceChildren(...(isHost()
+        ? [button('Back to the lobby', back)]
+        : [h('p', { class: 'status' }, `Waiting for ${nameOf(S.meta.host)}.`)]))),
     };
   },
 
@@ -1008,6 +1164,7 @@ const SCREENS = {
     const gallery = galleryFor(S.meta.round);
     const foot = h('div', { class: 'stack' });
     const settings = () => db.tx(room('meta'), (m) => (m.phase === 'scores' ? { ...m, phase: 'lobby' } : undefined)).catch(() => {});
+    recordGame().catch((e) => console.warn('record', e));
     return {
       el: h('section', { class: 'stack' }, topBar(title, `After round ${S.meta.round}`),
         top > 0 && mascot('cheer'), teamBanner,
@@ -1021,7 +1178,7 @@ const SCREENS = {
         this.foot();
       },
       foot: whenChanged(() => [S.meta.host], () => foot.replaceChildren(...(isHost()
-        ? [button('Rematch with the same crew', startRound), button('Change settings', settings, 'btn quiet')]
+        ? [button('Rematch with the same crew', startRound), button('Finish the night', finishNight, 'btn quiet'), button('Change settings', settings, 'btn quiet')]
         : [h('p', { class: 'status' }, `Waiting for ${nameOf(S.meta.host)} to start the next round.`)]))),
     };
   },

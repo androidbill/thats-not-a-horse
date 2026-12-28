@@ -1,6 +1,7 @@
 // The TV screen. It only watches a room: it never plays, never moves the game on and never writes anything but its own "I am a TV" mark.
 import { h, s, face } from './dom.js';
 import * as G from './game.js';
+import * as C from './club.js';
 import { decode, paint, replay } from './pad.js';
 import { qrMatrix } from './qr.js';
 import { PACKS } from './prompts.js';
@@ -249,13 +250,33 @@ export async function startTv({ db, code, box, link, version }) {
     };
   }
 
+  function finale() {
+    const list = h('div', { class: 'tv-finale' });
+    const club = T.meta.club;
+    setTimeout(async () => {
+      const games = C.listOf(C.isClubId(club) ? await db.get(`clubs/${club}/games`).catch(() => null) : null);
+      const f = C.finale(games, db.now());
+      const card = (icon, what, who, note) => h('div', { class: 'tv-team' }, `${icon} ${what}`, h('b', {}, who), note && h('span', {}, note));
+      list.replaceChildren(...[
+        f.champion && card('🏆', 'Champion', f.champion.names.join(' and '), `${f.champion.count} stickers`),
+        f.artist && card('🎨', 'Best artist', f.artist.names.join(' and ')),
+        f.guesser && card('😂', 'Funniest guesser', f.guesser.names.join(' and ')),
+        f.top && card('⭐', 'Strip of the night', `${f.top.owner}'s`, `"${f.top.first}" became "${f.top.last}"`),
+        f.wreck && card('🚂', 'Trainwreck', `"${f.wreck.first}"`, `ended as "${f.wreck.last}"`),
+        f.duo && card('🤝', 'Best duo', f.duo.names.join(' and '), `${f.duo.score} points`),
+      ].filter(Boolean));
+      if (f.champion) { sfx('win'); confetti(); }
+    }, 900);
+    return { el: h('section', { class: 'tv tv-scores' }, mascot('cheer'), h('h1', {}, "That's the night"), list) };
+  }
+
   function render() {
     const m = T.meta;
     if (!m || !T.players) return;
-    const next = m.phase === 'lobby' ? 'lobby' : m.phase === 'duel' ? `duel:${m.round}:${m.duel.turn}` : m.phase === 'duelend' ? `duelEnd:${m.round}` : m.phase === 'play' ? `play:${m.round}:${m.step}` : m.phase === 'reveal' ? `reveal:${m.round}:${m.reveal.chain}` : `scores:${m.round}`;
+    const next = m.phase === 'lobby' ? 'lobby' : m.phase === 'duel' ? `duel:${m.round}:${m.duel.turn}` : m.phase === 'duelend' ? `duelEnd:${m.round}` : m.phase === 'finale' ? `finale:${m.round}` : m.phase === 'play' ? `play:${m.round}:${m.step}` : m.phase === 'reveal' ? `reveal:${m.round}:${m.reveal.chain}` : `scores:${m.round}`;
     if (next !== key) {
       key = next;
-      view = { lobby, play, reveal, scores, duel, duelEnd }[next.split(':')[0]]();
+      view = { lobby, play, reveal, scores, duel, duelEnd, finale }[next.split(':')[0]]();
       root.replaceChildren(view.el);
     }
     view.update?.();

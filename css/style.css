@@ -365,6 +365,20 @@ body[data-screen=tv] { --ground: var(--cobalt); }
   .float { animation: none !important; }
 }
 
+/* Hall of Fame and finale */
+.prize { display: flex; gap: 12px; align-items: center; }
+.prize .big { font-size: 2.2rem; }
+.prize b { font-size: 1.2rem; overflow-wrap: anywhere; }
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.fame summary { cursor: pointer; display: grid; gap: 2px; }
+.fame-pages { list-style: none; padding: 0; display: grid; gap: 10px; }
+.fame-pages canvas { width: 100%; background: #fff; border-radius: 10px; }
+.season { width: 100%; border-collapse: collapse; }
+.season th, .season td { text-align: left; padding: 4px 6px; border-bottom: 1px solid rgba(128,128,128,.3); }
+.tv-finale { display: flex; flex-wrap: wrap; justify-content: center; gap: 2vmin; max-width: 90vw; }
+.tv-finale .tv-team { max-width: 28vw; font-size: 2.4vmin; overflow-wrap: anywhere; }
+.tv-finale .tv-team b { font-size: 3.6vmin; }
+
 /* Pictionary duel */
 .mask { text-align: center; font-size: 1.7rem; font-weight: 800; letter-spacing: .08em; white-space: pre-wrap; overflow-wrap: anywhere; min-height: 1.4em; }
 .duelguesses { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }

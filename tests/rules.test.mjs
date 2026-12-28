@@ -99,6 +99,21 @@ test('database rules', async () => {
   await no(call(outsider, 'GET', 'rooms/BCDF/duel'), 'a stranger reading the duel');
   await yes(call(host, 'PATCH', '', { 'rooms/BCDF/duel': null, 'rooms/BCDF/meta/duel': null }), 'clear the duel');
 
+  // The group's long memory
+  const c = 'clubs/abcdefghij0123456789';
+  await yes(call(guest, 'PUT', `${c}/games/g1-1`, { at: 1, kind: 'chain', people: { x: { name: 'A' } } }), 'record a game');
+  await no(call(host, 'PUT', `${c}/games/g1-1`, { at: 2, kind: 'chain', people: { x: { name: 'B' } } }), 'rewriting history');
+  await yes(call(guest, 'PUT', `${c}/fame/g1-1-c0`, { at: 1, title: "A's strip", pages: '[]' }), 'keep a strip');
+  await no(call(host, 'PUT', `${c}/fame/g1-1-c0`, { at: 1, title: 'x', pages: '[]' }), 'overwriting a kept strip');
+  await yes(call(outsider, 'GET', `${c}/fame`), 'anyone holding the secret id can read');
+  await no(call(outsider, 'GET', 'clubs'), 'listing every group');
+  await no(call(outsider, 'GET', 'clubs/short'), 'a guessable id');
+  await yes(call(host, 'DELETE', `${c}/fame/g1-1-c0`), 'remove a strip');
+  await yes(call(guest, 'PUT', `${c}/daily/2026-12-27/${guest.uid}`, { name: 'B', face: 1, art: '0,1:1,1' }), 'daily doodle');
+  await no(call(guest, 'PUT', `${c}/daily/2026-12-27/${host.uid}`, { name: 'B', face: 1, art: 'x' }), 'drawing as someone else');
+  await yes(call(guest, 'PUT', `${c}/dvote/2026-12-27/${guest.uid}`, host.uid), 'daily vote');
+  await no(call(guest, 'PUT', `${c}/dvote/2026-12-27/${host.uid}`, guest.uid), 'voting as someone else');
+
   // Leaving and removing
   await no(call(guest, 'DELETE', `rooms/BCDF/players/${host.uid}`), 'guest removing the host');
   await yes(call(host, 'DELETE', `rooms/BCDF/players/${guest.uid}`), 'host removing a guest');

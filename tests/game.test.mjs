@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as G from '../js/game.js';
+import * as C from '../js/club.js';
 import { PACKS, pickPhrases, cleanCustom } from '../js/prompts.js';
 import { encode, decode, INKS, ERASER, INK_ORDER } from '../js/pad.js';
 import { qrMatrix } from '../js/qr.js';
@@ -203,4 +204,22 @@ test('duel: forgiving guesses and hints', () => {
   assert.equal(G.maskFor('big cat', 1), 'b _ _   c _ _');
   assert.ok(G.duelSeconds('panic', 5) < G.duelSeconds('panic', 0));
   assert.equal(G.duelSeconds('relaxed', 2), 0);
+});
+
+test('club: a round is remembered, and tables and the finale add up', () => {
+  let m = G.startRound(lobby, people(4), 5000);
+  const entries = Object.fromEntries(m.order.map((_, c) => [c, { 0: { type: 'phrase', text: `start ${c}` }, 1: { type: 'draw', art: '0,1:1,1' }, [m.turns]: { type: 'guess', text: c ? `end ${c}` : 'start 0' } }]));
+  const votes = { 0: { u1: 1 }, 1: { u0: 1, u2: 1 } };
+  const rec = C.chainRecord(m, entries, votes, 6000);
+  assert.equal(rec.strips[1].st, 2);
+  assert.equal(Object.values(rec.people).reduce((n, p) => n + p.pts, 0), 3);
+  assert.equal(C.table([rec, rec]).rows[0].pts, 4);
+  const f = C.finale([rec], 7000);
+  assert.equal(f.rounds, 1);
+  assert.equal(f.top.first, 'start 1');
+  assert.notEqual(f.wreck.first, 'start 0', 'a strip that survived is not a trainwreck');
+  assert.equal(C.finale([rec], 6000 + 9 * 3600000).rounds, 0);
+  assert.equal(C.famePages(C.fameRecord(m, 0, entries[0], 1)).length, m.turns + 1);
+  assert.ok(C.insideJokes([rec]).includes('end 1'));
+  assert.ok(C.isClubId(C.newClubId()));
 });

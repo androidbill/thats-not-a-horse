@@ -5,6 +5,7 @@ import { extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
+const port = Number(process.env.PORT) || 8123;
 const types = {
   '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml',
   '.png': 'image/png', '.webmanifest': 'application/manifest+json',
@@ -21,4 +22,4 @@ createServer(async (req, res) => {
   } catch {
     res.writeHead(404).end('Not found');
   }
-}).listen(8123, '127.0.0.1', () => console.log('http://localhost:8123/dev/table.html'));
+}).listen(port, '127.0.0.1', () => console.log(`http://localhost:${port}/dev/table.html`));
