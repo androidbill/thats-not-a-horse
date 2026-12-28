@@ -4,11 +4,11 @@ import { PACKS, pickPhrases, cleanCustom } from './prompts.js';
 import { stripImage, sendImage } from './share.js';
 import { qrMatrix } from './qr.js';
 import { createPad, decode, paint, replay, INKS, INK_ORDER, PEN_SIZES, TOOLS, ERASER } from './pad.js';
-import { h, s, real, face, randomFace } from './dom.js';
+import { h, s, real, face, randomFace, HATS, withExtra } from './dom.js';
 import { logo, mascot } from './logo.js';
 import { VERSION } from './version.js';
 import * as C from './club.js';
-import { settings as prefs, setSetting, applyTheme, THEMES, sfx, buzz, confetti, funName } from './fx.js';
+import { settings as prefs, setSetting, applyTheme, THEMES, EARNED, sfx, buzz, confetti, funName } from './fx.js';
 
 const query = new URLSearchParams(location.search);
 const dev = ['localhost', '127.0.0.1'].includes(location.hostname);
@@ -172,6 +172,7 @@ function enter(code) {
   watch('votes');
   watch('fav');
   watch('duel');
+  watch('sabotage');
   watch('fx', floatReactions);
   S.stopPresence = db.presence(room(`players/${db.uid}/online`));
   render();
@@ -213,8 +214,10 @@ async function startRound() {
     if (!make(S.meta, S.players, 0)) { toast(make === G.startDuel ? 'A duel needs exactly 2 players online.' : `You need at least ${G.MIN_PLAYERS} players online.`); return; }
     // Nobody writes pages between rounds, so this is the safe moment to clear the last one.
     if (round && phase !== 'lobby') await keepFavourites().catch((e) => console.warn('hall of fame', e));
-    if (round) await db.update({ [room('entries')]: null, [room('done')]: null, [room('votes')]: null, [room('fav')]: null, [room('duel')]: null });
-    await db.tx(room('meta'), (m) => (m.round === round && m.phase === phase ? make(m, S.players, db.now()) : undefined));
+    if (round) await db.update({ [room('entries')]: null, [room('done')]: null, [room('votes')]: null, [room('fav')]: null, [room('duel')]: null, [room('sabotage')]: null });
+    const jokes = S.meta.settings.jokes === 'on' && club('games')
+      ? C.insideJokes(C.listOf(await db.get(club('games')).catch(() => null))).join('\n') : '';
+    await db.tx(room('meta'), (m) => (m.round === round && m.phase === phase ? make({ ...m, jokes }, S.players, db.now()) : undefined));
   } catch (e) {
     console.warn(e);
     toast('Could not start the round. Try again.');
@@ -250,6 +253,9 @@ async function keepFavourites() {
 }
 const finishNight = () => db.tx(room('meta'), (m) => (m.phase === 'scores' || m.phase === 'duelend' ? { ...m, phase: 'finale' } : undefined)).catch(() => {});
 
+// The host's own phrases, plus the group's inside jokes when that is switched on.
+const ownPhrases = () => [S.meta.settings.custom, S.meta.jokes].filter(Boolean).join('\n');
+
 // ---------- playing a turn ----------
 async function submit(entry, round = S.meta.round, step = S.meta.step) {
   const chain = G.chainFor(myIndex(), step, order().length);
@@ -270,7 +276,7 @@ async function fillMissing(id) {
   const donePath = room(`done/${round}/${step}/${id}`);
   const entry = { by: id, type, missing: true };
   try {
-    if (type === 'phrase') [entry.text] = pickPhrases(settings.pack, 1, new Set(), Math.random, settings.custom);
+    if (type === 'phrase') [entry.text] = pickPhrases(settings.pack, 1, new Set(), Math.random, ownPhrases());
     if (type === 'guess') {
       const pages = Object.values(await db.get(strip) ?? {}).filter((p) => p?.text);
       entry.text = pages.at(-1)?.text ?? 'A mystery';
@@ -319,7 +325,7 @@ function tick() {
   if (timed) {
     const left = Math.max(0, stop - now);
     const secs = Math.ceil(left / 1000);
-    const span = duel ? G.duelSeconds(m.settings.pace, m.duel.turn) : G.secondsFor(m.settings.pace, m.step);
+    const span = duel ? G.duelSeconds(m.settings.pace, m.duel.turn) : G.turnSeconds(m.settings, m.round, m.step);
     bar.style.setProperty('--left', Math.min(1, left / (span * 1000)));
     bar.classList.toggle('hurry', secs <= 10);
     if (bar.firstElementChild.textContent !== String(secs)) bar.firstElementChild.textContent = secs;
@@ -417,7 +423,7 @@ function settingsDialog() {
     h('input', { type: 'checkbox', checked: prefs[key], onchange: (e) => { setSetting(key, e.target.checked); if (key === 'sound') sfx('pop'); else buzz(30); } }),
     h('span', {}, label));
   const themes = h('fieldset', { class: 'choice' }, h('legend', {}, 'Theme'),
-    h('div', { class: 'choice-row wrap' }, THEMES.map(([id, name]) => h('label', {},
+    h('div', { class: 'choice-row wrap' }, THEMES.filter(([id]) => !EARNED[id] || EARNED[id].got(box.get('stats', { rounds: 0 }))).map(([id, name]) => h('label', {},
       h('input', { type: 'radio', name: 'theme', value: id, checked: prefs.theme === id, onchange: () => { setSetting('theme', id); sfx('pop'); } }),
       h('span', {}, name)))));
   dialog('Settings', h('div', { class: 'stack' }, toggle('sound', 'Sound effects'), toggle('vibrate', 'Vibration (Android)'), themes));
@@ -624,6 +630,23 @@ function hallDialog(chosen) {
   dialog('Hall of Fame', body);
 }
 
+// Offered while you wait, if the next turn is a drawing one. One card per round.
+function sabotageBox() {
+  const el = h('div', {});
+  const { round, step, turns } = S.meta;
+  const update = whenChanged(() => [S.sabotage?.[round]?.[db.uid]], () => {
+    const next = step + 1;
+    if (S.meta.settings.sabotage !== 'on' || next > turns || G.typeOf(next) !== 'draw' || myIndex() < 0) { el.replaceChildren(); return; }
+    const used = S.sabotage?.[round]?.[db.uid];
+    if (used) { el.replaceChildren(h('p', { class: 'note' }, `Your card for this round is played: ${G.CARDS[used.card]} on ${nameOf(used.to)}.`)); return; }
+    const who = h('select', { 'aria-label': 'Who to sabotage' }, order().filter((id) => id !== db.uid).map((id) => h('option', { value: id }, nameOf(id))));
+    const play = (card) => { sfx('pop'); buzz(40); db.update({ [room(`sabotage/${round}/${db.uid}`)]: { to: who.value, card, step: next } }).catch(() => toast('The card did not play.')); };
+    el.replaceChildren(h('div', { class: 'sheet stack sabotage' }, h('b', {}, 'Sabotage card (one per round)'), who,
+      h('div', { class: 'row' }, Object.entries(G.CARDS).map(([id, label]) => button(label, () => play(id), 'btn small quiet')))));
+  });
+  return { el, update };
+}
+
 const SCREENS = {
   loading: () => ({ el: h('section', { class: 'middle' }, logo(), h('p', { role: 'status' }, 'Connecting...')) }),
 
@@ -724,6 +747,10 @@ const SCREENS = {
             !duel && choice('Game mode', Object.entries(G.MODES), S.meta.settings.mode ?? 'classic', isHost() && setting('mode'), true),
             choice('Pace', Object.entries(G.PACE).map(([id, p]) => [id, p.label]), S.meta.settings.pace, isHost() && setting('pace'), true),
             !duel && choice('Teams', [['off', 'Everyone for themselves'], ['two', 'Two teams']], S.meta.settings.teams ?? 'off', isHost() && setting('teams'), true),
+            !duel && choice('Surprise rounds', [['off', 'Off'], ['on', 'On']], S.meta.settings.surprise ?? 'off', isHost() && setting('surprise'), true),
+            !duel && choice('Sabotage cards', [['off', 'Off'], ['on', 'On']], S.meta.settings.sabotage ?? 'off', isHost() && setting('sabotage'), true),
+            choice('Inside jokes', [['off', 'Off'], ['on', 'Mix them in']], S.meta.settings.jokes ?? 'off', isHost() && setting('jokes'), true),
+            S.meta.settings.jokes === 'on' && h('p', { class: 'note' }, "Your group's old phrases and wildest guesses come back as prompts, once you have played a few rounds."),
             S.meta.settings.pace === 'panic' && h('p', { class: 'note' }, 'Panic: every turn is shorter than the one before.'),
             !duel && S.meta.settings.teams === 'two' && h('p', { class: 'note' }, 'Teams are picked when the round starts. Stickers add up for the whole team.')),
           isHost() ? customBox : (cleanCustom(S.meta.settings.custom).length
@@ -744,7 +771,7 @@ const SCREENS = {
     const use = (text) => submit({ type: 'phrase', text });
     let options;
     const deal = () => {
-      options = pickPhrases(S.meta.settings.pack, 3, seen, Math.random, S.meta.settings.custom);
+      options = pickPhrases(S.meta.settings.pack, 3, seen, Math.random, ownPhrases());
       options.forEach((p) => seen.add(p));
       box.set('seen', [...seen].slice(-60));
       list.replaceChildren(...options.map((p) => button(p, () => use(p), 'sheet pick')));
@@ -769,6 +796,8 @@ const SCREENS = {
       .then((e) => { phrase.textContent = e?.text ?? 'Draw anything you like'; })
       .catch(() => { phrase.textContent = 'Could not load the phrase. Draw anything you like.'; });
     const twist = G.twistFor(S.meta.settings, round, step);
+    const hits = Object.entries(S.sabotage?.[round] ?? {}).map(([by, c]) => ({ ...c, by })).filter((c) => c.to === db.uid && c.step === step && G.CARDS[c.card]);
+    const effects = new Set([twist, ...hits.map((c) => c.card)].filter(Boolean));
     const canvas = h('canvas', { class: 'page', role: 'img', 'aria-label': 'Drawing page' });
     const hint = h('p', { class: 'note', role: 'status' });
     const undo = button('Undo', () => pad.undo(), 'btn small quiet');
@@ -779,7 +808,8 @@ const SCREENS = {
     const draft = box.get('draft');
     let pad = null;
     pad = createPad(canvas, {
-      flip: twist === 'flip',
+      flip: effects.has('flip'),
+      limit: effects.has('oneline') ? 1 : 0,
       strokes: draft?.key === key ? decode(draft.art) : [],
       onChange({ count, full, canRedo }) {
         for (const b of [undo, clear, done]) b.disabled = !count;
@@ -788,14 +818,15 @@ const SCREENS = {
         if (pad) box.set('draft', { key, art: pad.art() }); // survives the phone closing the app
       },
     });
-    if (twist === 'thick') pad.setNib(2);
+    if (effects.has('thick')) pad.setNib(2);
     const radios = (name, label, items, checked, pick, inner) => h('div', { class: name, role: 'radiogroup', 'aria-label': label },
       items.map((it, i) => h('label', { title: it[0] },
         h('input', { type: 'radio', name, checked: i === checked, 'aria-label': it[0], onchange: () => pick(i) }), inner(it, i))));
     return {
-      el: h('section', { class: twist ? `turn twist-${twist}` : 'turn' }, topBar('Draw this'),
+      el: h('section', { class: ['turn', ...[...effects].map((e) => `twist-${e}`)].join(' ') }, topBar('Draw this'),
+        hits.map((c) => h('p', { class: 'twist', role: 'status' }, h('b', {}, 'Sabotage! '), `${nameOf(c.by)} played ${G.CARDS[c.card]} on you.`)),
         twist && h('p', { class: 'twist', role: 'status' }, h('b', {}, `${G.TWISTS[twist][0]}: `), G.TWISTS[twist][1]),
-        phrase, twist === 'blind' ? h('div', { class: 'blindwrap' }, canvas) : canvas,
+        phrase, effects.has('blind') ? h('div', { class: 'blindwrap' }, canvas) : canvas,
         radios('inks', 'Colour', INK_ORDER.map((n) => [...INKS[n], n]), 0, (pos) => pad.setInk(INK_ORDER[pos]),
           ([, c, n]) => h('span', { class: n === ERASER ? 'eraser' : null, style: `--c:${c}` }, n === ERASER && 'Rub')),
         radios('toolbar', 'Tool', TOOLS, 0, (pos) => pad.setTool(TOOLS[pos][0]), ([, label]) => h('span', {}, label)),
@@ -832,9 +863,11 @@ const SCREENS = {
     const extra = h('div', {});
     const left = () => order().filter((id) => !isDone(id) && id !== db.uid);
     const skip = () => left().forEach(fillMissing);
+    const sabotage = sabotageBox();
     return {
-      el: h('section', { class: 'stack' }, topBar('Handed in'), status, h('div', { class: 'sheet' }, list), extra),
-      update: whenChanged(() => [left(), order().map((id) => !!S.players[id]?.online), isHost()], () => {
+      el: h('section', { class: 'stack' }, topBar('Handed in'), status, sabotage.el, h('div', { class: 'sheet' }, list), extra),
+      update() { sabotage.update(); this.people(); },
+      people: whenChanged(() => [left(), order().map((id) => !!S.players[id]?.online), isHost()], () => {
         const waiting = left();
         status.textContent = waiting.length ? `Waiting for ${waiting.length === 1 ? nameOf(waiting[0]) : `${waiting.length} more`}.` : 'Passing the strips on.';
         list.replaceChildren(...order().map((id) => personRow(id, h('span', { class: 'tag' },
@@ -855,7 +888,7 @@ const SCREENS = {
     let { text, swaps } = saved?.key === key ? saved : { text: null, swaps: 0 };
     const deal = () => {
       const seen = new Set(box.get('seen', []));
-      [text] = pickPhrases(S.meta.settings.pack, 1, seen, Math.random, S.meta.settings.custom);
+      [text] = pickPhrases(S.meta.settings.pack, 1, seen, Math.random, ownPhrases());
       seen.add(text);
       box.set('seen', [...seen].slice(-60));
       box.set('duelPhrase', { key, text, swaps });
@@ -1235,17 +1268,25 @@ function recordRound(code, round, mine, best) {
   if (!code || box.get('statsFor') === key) return;
   box.set('statsFor', key);
   const t = box.get('stats', { rounds: 0, stickers: 0, wins: 0, bestRound: 0 });
-  box.set('stats', { rounds: t.rounds + 1, stickers: t.stickers + mine, wins: t.wins + (mine > 0 && mine === best ? 1 : 0), bestRound: Math.max(t.bestRound, mine) });
+  const next = { rounds: t.rounds + 1, stickers: t.stickers + mine, wins: t.wins + (mine > 0 && mine === best ? 1 : 0), bestRound: Math.max(t.bestRound, mine) };
+  box.set('stats', next);
+  const won = [...HATS.filter((x) => x.got(next) && !x.got(t)).map((x) => x.name),
+    ...Object.entries(EARNED).filter(([, x]) => x.got(next) && !x.got(t)).map(([id]) => `${id} theme`)];
+  if (won.length) toast(`Unlocked: ${won.join(' and ')}! See My stats.`);
 }
 function statsDialog() {
   const t = box.get('stats', { rounds: 0, stickers: 0, wins: 0, bestRound: 0 });
-  dialog('My stats', t.rounds
+  const wear = (extra) => { me.face = withExtra(me.face, extra); box.set('face', me.face); toast('Looking good. It shows the next time you join a room.'); if (!S.code) { screen.key = null; render(); } };
+  const rewards = h('ul', { class: 'rules plain unlocks' }, HATS.map((x) => h('li', {}, face(withExtra(me.face, x.extra)), h('span', {}, h('b', {}, `${x.name} `), x.got(t) ? 'Unlocked' : `Locked: ${x.how}`),
+    x.got(t) && button('Wear', () => wear(x.extra), 'btn small quiet'))),
+    Object.entries(EARNED).map(([id, x]) => h('li', {}, h('span', {}, h('b', {}, `${id[0].toUpperCase()}${id.slice(1)} theme `), x.got(t) ? 'Unlocked: pick it in Settings' : `Locked: ${x.how}`))));
+  dialog('My stats', h('div', { class: 'stack' }, t.rounds
     ? h('ul', { class: 'rules plain' },
       h('li', {}, h('b', {}, `${t.rounds} `), 'rounds played'),
       h('li', {}, h('b', {}, `${t.stickers} `), 'stickers earned'),
       h('li', {}, h('b', {}, `${t.wins} `), 'rounds won'),
       h('li', {}, h('b', {}, `${t.bestRound} `), 'stickers in your best round'))
-    : h('p', {}, 'Nothing yet. Play a round and your stickers will show up here. They are kept on this phone only.'));
+    : h('p', {}, 'Nothing yet. Play a round and your stickers will show up here. They are kept on this phone only.'), h('h3', {}, 'Rewards'), rewards));
 }
 
 // ---------- small touches ----------

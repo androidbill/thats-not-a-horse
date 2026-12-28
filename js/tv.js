@@ -109,6 +109,7 @@ export async function startTv({ db, code, box, link, version }) {
     const clock = h('p', { class: 'tv-clock', role: 'timer' });
     const list = h('div', {});
     const twist = G.twistFor(T.meta.settings, round, step);
+
     return {
       el: h('section', { class: 'tv tv-play' }, h('p', { class: 'tv-step' }, `Round ${round} · page ${step + 1} of ${turns + 1}`),
         h('h1', {}, headline), h('p', { class: 'tv-say' }, sub), twist && h('p', { class: 'tv-twist' }, `${G.TWISTS[twist][0]}: ${G.TWISTS[twist][1]}`), clock, list),

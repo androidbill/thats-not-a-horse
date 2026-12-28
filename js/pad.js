@@ -170,7 +170,7 @@ export function replay(canvas, strokes) {
 }
 
 // flip: the page is shown turned upside down, so touches are turned over too and the stored picture ends up upside down.
-export function createPad(canvas, { strokes = [], onChange, flip = false }) {
+export function createPad(canvas, { strokes = [], onChange, flip = false, limit = 0 }) {
   canvas.width = PAGE;
   canvas.height = PAGE;
   const ctx = canvas.getContext('2d');
@@ -204,7 +204,7 @@ export function createPad(canvas, { strokes = [], onChange, flip = false }) {
     segment(ctx, p, p.length - 2);
   };
   canvas.addEventListener('pointerdown', (e) => {
-    if (pointer !== null || full() || (e.pointerType === 'mouse' && e.button)) return;
+    if (pointer !== null || full() || (limit && strokes.length >= limit) || (e.pointerType === 'mouse' && e.button)) return;
     e.preventDefault();
     if (tool === 'fill') {
       const stroke = [ink, FILL, where(e)];

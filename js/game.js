@@ -54,14 +54,31 @@ export const TWISTS = {
   mono: ['Black and white', 'Only one pen colour today.'],
   flip: ['Upside-down paper', 'The page is flipped. Your picture will arrive upside down.'],
   thick: ['Fat marker', 'Only the thickest pen is allowed.'],
+  oneline: ['One line', 'One stroke, no lifting your finger. Undo to try again.'],
+  speed: ['Speed round', 'Fifteen seconds. Go!'],
+  offhand: ['Wrong hand', 'Draw with the hand you do not write with. Honour system.'],
 };
+const SURPRISES = ['oneline', 'speed', 'offhand'];
+// Sabotage cards: one per player per round, aimed at someone's next drawing.
+export const CARDS = { tiny: 'Tiny paper', mono: 'One colour', thick: 'Fat marker', flip: 'Upside-down paper' };
 const MYSTERY = ['blind', 'mono', 'flip', 'thick'];
 export function twistFor(settings, round, step) {
   if (typeOf(step) !== 'draw') return null;
   const mode = settings?.mode ?? 'classic';
   if (mode === 'mystery') return MYSTERY[(round * 3 + step) % MYSTERY.length];
-  return TWISTS[mode] ? mode : null;
+  if (MYSTERY.includes(mode)) return mode;
+  if (settings?.surprise !== 'on') return null;
+  const k = round + (step - 1) / 2; // every other drawing turn is a surprise
+  if (k % 2 !== 1) return null;
+  const pick = SURPRISES[((k - 1) / 2) % SURPRISES.length];
+  return pick === 'speed' && !PACE[settings.pace ?? 'normal']?.draw ? 'offhand' : pick; // no clock, no speed round
 }
+export const turnSeconds = (settings, round, step) =>
+  (twistFor(settings, round, step) === 'speed' ? 15 : secondsFor(settings.pace, step));
+const turnDeadline = (settings, round, step, now) => {
+  const secs = turnSeconds(settings, round, step);
+  return secs ? now + secs * 1000 : 0;
+};
 
 export function startRound(meta, players, now) {
   const order = Object.keys(players)
@@ -82,7 +99,7 @@ export function startRound(meta, players, now) {
 export function nextStep(meta, round, step, now) {
   if (!meta || meta.phase !== 'play' || meta.round !== round || meta.step !== step) return undefined;
   if (step < meta.turns) {
-    return { ...meta, step: step + 1, deadline: deadlineFor(meta.settings.pace, step + 1, now) };
+    return { ...meta, step: step + 1, deadline: turnDeadline(meta.settings, round, step + 1, now) };
   }
   return { ...meta, phase: 'reveal', deadline: 0, reveal: { chain: 0, shown: 0 } };
 }

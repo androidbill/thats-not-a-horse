@@ -99,6 +99,12 @@ test('database rules', async () => {
   await no(call(outsider, 'GET', 'rooms/BCDF/duel'), 'a stranger reading the duel');
   await yes(call(host, 'PATCH', '', { 'rooms/BCDF/duel': null, 'rooms/BCDF/meta/duel': null }), 'clear the duel');
 
+  // Sabotage cards
+  await yes(call(guest, 'PUT', `rooms/BCDF/sabotage/1/${guest.uid}`, { to: host.uid, card: 'tiny', step: 1 }), 'play a card');
+  await no(call(guest, 'PUT', `rooms/BCDF/sabotage/1/${guest.uid}`, { to: host.uid, card: 'mono', step: 1 }), 'a second card in one round');
+  await no(call(host, 'PUT', `rooms/BCDF/sabotage/1/${host.uid}`, { to: guest.uid, card: 'nuke', step: 1 }), 'a card that does not exist');
+  await yes(call(host, 'PATCH', '', { 'rooms/BCDF/sabotage': null }), 'clear the cards');
+
   // The group's long memory
   const c = 'clubs/abcdefghij0123456789';
   await yes(call(guest, 'PUT', `${c}/games/g1-1`, { at: 1, kind: 'chain', people: { x: { name: 'A' } } }), 'record a game');

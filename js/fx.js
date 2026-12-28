@@ -1,7 +1,9 @@
 // Sound, vibration, themes and confetti. Sounds are synthesised in the browser, so there are no files to download.
 const KEY = 'not-a-horse:settings';
 const DEFAULTS = { sound: true, vibrate: true, theme: 'classic' };
-export const THEMES = [['classic', 'Classic'], ['dark', 'Dark'], ['neon', 'Neon'], ['pastel', 'Pastel'], ['retro', 'Retro']];
+export const THEMES = [['classic', 'Classic'], ['dark', 'Dark'], ['neon', 'Neon'], ['pastel', 'Pastel'], ['retro', 'Retro'], ['gold', 'Gold']];
+// Themes that have to be earned before Settings offers them.
+export const EARNED = { gold: { how: 'Play 20 rounds', got: (t) => t.rounds >= 20 } };
 
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem(KEY)) ?? {}; } catch { /* blocked or damaged: use defaults */ }

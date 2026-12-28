@@ -29,6 +29,7 @@ html { -webkit-text-size-adjust: 100%; background: #3350e8; }
 /* Themes: each one swaps the colours, nothing else. */
 body[data-theme=pastel] { --cobalt: #7b8cf5; --lemon: #ffe98a; --g-phrase: #ffd1e3; --g-draw: #c4f0de; --g-guess: #ffd0a8; --g-wait: #dde2ff; }
 body[data-theme=neon] { --cobalt: #240a4d; --lemon: #3dff8f; --g-phrase: #ff4fae; --g-draw: #2ef2d0; --g-guess: #ffb02e; --g-wait: #9a86ff; }
+body[data-theme=gold] { --cobalt: #8a6414; --lemon: #ffe27a; --g-phrase: #f6d5a8; --g-draw: #e6e0b0; --g-guess: #ffc65c; --g-wait: #e8d9a8; }
 body[data-theme=retro] { --cobalt: #2f5d62; --lemon: #f2b134; --g-phrase: #e9a79a; --g-draw: #a9c7a0; --g-guess: #e8955a; --g-wait: #c9bfa5; }
 body[data-theme=dark] { --cobalt: #1b1740; --lemon: #ffd84a; --g-phrase: #3b2a55; --g-draw: #1f4a45; --g-guess: #5a3a20; --g-wait: #2a2f5c; }
 body[data-theme=dark][data-screen=phrase], body[data-theme=dark][data-screen=draw], body[data-theme=dark][data-screen=guess],
@@ -174,6 +175,8 @@ input::placeholder { color: #6f6885; opacity: 1; }
 .twist-mono .inks { grid-template-columns: repeat(2, 1fr); }
 .twist-mono .inks label:not(:first-child):not(:last-child) { display: none; }
 .twist-thick .nibs { display: none; }
+.twist-tiny canvas.page { width: 45%; justify-self: center; margin-inline: auto; }
+.sabotage .row { flex-wrap: wrap; }
 textarea#custom { width: 100%; box-sizing: border-box; font: inherit; padding: 10px; border: 2px solid var(--ink); border-radius: 10px; resize: vertical; }
 [data-screen=draw] .page { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: crosshair; }
 .inks { display: grid; grid-template-columns: repeat(9, 1fr); gap: 2px; }
@@ -390,3 +393,7 @@ canvas.page.locked { pointer-events: none; opacity: .85; }
 .tv-duel .tv-mask { font-size: 5vmin; font-weight: 800; letter-spacing: .1em; white-space: pre-wrap; }
 .tv-duel .tv-guesses { list-style: none; padding: 0; margin: 0; display: grid; gap: 1vmin; font-size: 3vmin; }
 .tv-duel .tv-guesses li { background: rgba(255,255,255,.14); padding: 1vmin 2vmin; border-radius: 1.5vmin; overflow-wrap: anywhere; }
+
+.unlocks li { display: flex; align-items: center; gap: 8px; }
+.unlocks .face { width: 36px; flex: none; }
+.unlocks span { flex: 1; }

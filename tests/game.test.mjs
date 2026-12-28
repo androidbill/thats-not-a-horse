@@ -223,3 +223,14 @@ test('club: a round is remembered, and tables and the finale add up', () => {
   assert.ok(C.insideJokes([rec]).includes('end 1'));
   assert.ok(C.isClubId(C.newClubId()));
 });
+
+test('surprise rounds appear on some drawing turns and a speed round is short', () => {
+  const on = { pace: 'normal', mode: 'classic', surprise: 'on' };
+  assert.equal(G.twistFor(on, 1, 1), 'oneline');
+  assert.equal(G.twistFor(on, 1, 3), null);
+  assert.equal(G.twistFor(on, 1, 5), 'speed');
+  assert.equal(G.turnSeconds(on, 1, 5), 15);
+  assert.equal(G.twistFor({ ...on, pace: 'relaxed' }, 1, 5), 'offhand');
+  assert.equal(G.twistFor({ ...on, mode: 'blind' }, 1, 1), 'blind');
+  assert.equal(G.twistFor({ pace: 'normal' }, 1, 1), null);
+});

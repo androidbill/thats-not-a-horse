@@ -34,9 +34,21 @@ const EXTRAS = [
   ['M10 10l3-8l7 5l7-5l3 8z', '#ffd21f', '#1c1433'],                    // crown
   ['M5 11h30M11 11q0-8 9-8t9 8', '#8a5a3b', '#1c1433'],                 // cowboy hat
   ['M15 6L12 -2M25 6L28 -2M12 -2h.1M28 -2h.1', 'none', '#1c1433'],     // antennae
+  ['M11 0q9-6 18 0q-9 6-18 0z', 'none', '#ffb300'],                     // halo (earned)
+  ['M9 12L22 -6L31 12z', '#6b4bd6', '#1c1433'],                         // wizard hat (earned)
+  ['M20 8l-9-6v12zM20 8l9-6v12z', '#e0314b', '#1c1433'],                // bow (earned)
+  ['M20 8V0M20 0q-10-6-11 0q1 6 11 0q10-6 11 0q-1 6-11 0', '#35c2a0', '#1c1433'], // propeller (earned)
 ];
+const FREE_EXTRAS = 8; // the rest have to be earned
+export const HATS = [
+  { extra: 8, name: 'Halo', how: 'Play 10 rounds', got: (t) => t.rounds >= 10 },
+  { extra: 9, name: 'Wizard hat', how: 'Earn 25 stickers', got: (t) => t.stickers >= 25 },
+  { extra: 10, name: 'Bow', how: 'Win 5 rounds', got: (t) => t.wins >= 5 },
+  { extra: 11, name: 'Propeller', how: 'Get 5 stickers in one round', got: (t) => t.bestRound >= 5 },
+];
+export const withExtra = (n, extra) => (Math.abs(Math.trunc(n)) % FACES) + FACES * extra;
 export const EXTRA_COUNT = EXTRAS.length;
-export const randomFace = () => Math.floor(Math.random() * FACES * EXTRAS.length);
+export const randomFace = () => Math.floor(Math.random() * FACES * FREE_EXTRAS);
 
 // A doodled face chosen by number. Decorative: the name is always written next to it.
 export function face(n) {
