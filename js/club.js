@@ -1,6 +1,7 @@
 // A "club" is the long memory of a group: finished games and saved strips that outlive the room.
 // This file is pure (no DOM, no network) so it can be unit tested.
 import * as G from './game.js';
+import { PACKS } from './prompts.js';
 
 const LETTERS = 'abcdefghijklmnopqrstuvwxyz0123456789';
 export const newClubId = () => [...crypto.getRandomValues(new Uint8Array(20))].map((b) => LETTERS[b % 36]).join('');
@@ -51,6 +52,23 @@ export function fameRecord(meta, chain, pages, at) {
 }
 export const famePages = (record) => { try { const v = JSON.parse(record?.pages); return Array.isArray(v) ? v : []; } catch { return []; } };
 export const fameKey = (meta, chain) => `${gameKey(meta)}-c${chain}`;
+
+// ---------- daily doodle ----------
+export const dayOf = (at) => { const d = new Date(at); return `${monthOf(at)}-${String(d.getDate()).padStart(2, '0')}`; };
+// Everyone gets the same phrase on the same date, with no server needed.
+export const dailyPrompt = (day) => {
+  let n = 0;
+  for (const c of day) n = (Math.imul(n, 31) + c.charCodeAt(0)) >>> 0;
+  const list = PACKS.family.phrases;
+  return list[n % list.length];
+};
+// votes: { voterId: artistId }. Votes for yourself or for someone who did not draw do not count.
+export function dailyTally(entries, votes) {
+  const counts = {};
+  for (const [voter, pick] of Object.entries(votes ?? {})) if (voter !== pick && entries?.[pick]) counts[pick] = (counts[pick] ?? 0) + 1;
+  const max = Math.max(0, ...Object.values(counts));
+  return { counts, top: max ? Object.keys(counts).filter((id) => counts[id] === max) : [] };
+}
 
 // Running totals over a list of game records.
 export function table(games) {

@@ -90,3 +90,5 @@ Sounds are made in the browser, so there are no audio files to host. Settings an
 **The group's memory:** the Hall of Fame keeps the most-stickered strip of every round (plus gallery favourites and anything you press "Keep" on), and a monthly season table tracks stickers and wins. "Finish the night" runs an awards show. This history outlives the room. It is stored under a long random id that only phones which played with the group know.
 
 **Extra mischief:** "Surprise rounds" turns some drawing turns into one-line, 15-second or wrong-hand challenges. "Sabotage cards" gives each player one card per round to use on someone's next drawing. "Inside jokes" deals your group's old phrases and wildest guesses back as prompts. Playing also unlocks new hats and a gold theme (see "My stats").
+
+**Daily doodle:** one phrase a day, the same for everyone. Draw it when you like, then see and vote on your group's drawings. Others appear only after you hand yours in.

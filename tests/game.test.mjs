@@ -234,3 +234,11 @@ test('surprise rounds appear on some drawing turns and a speed round is short', 
   assert.equal(G.twistFor({ ...on, mode: 'blind' }, 1, 1), 'blind');
   assert.equal(G.twistFor({ pace: 'normal' }, 1, 1), null);
 });
+
+test('daily doodle: same phrase all day, and only fair votes count', () => {
+  assert.equal(C.dailyPrompt('2026-12-27'), C.dailyPrompt('2026-12-27'));
+  assert.notEqual(C.dailyPrompt('2026-12-27'), C.dailyPrompt('2026-12-28'));
+  const t = C.dailyTally({ a: {}, b: {} }, { a: 'a', b: 'a', c: 'a', d: 'zz' });
+  assert.deepEqual(t.counts, { a: 2 });
+  assert.deepEqual(t.top, ['a']);
+});

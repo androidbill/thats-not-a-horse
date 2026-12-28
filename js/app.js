@@ -29,6 +29,8 @@ const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 let db;
 let S = {};
 let screen = { key: null };
+let dailyOpen = false; // the daily doodle is a page of its own, outside any room
+let dailyRun = 0;
 let installPrompt = null;
 const me = { name: box.get('name', ''), face: box.get('face', randomFace()) };
 const app = document.getElementById('app');
@@ -352,7 +354,7 @@ function duelTick(now) {
 
 // ---------- screens ----------
 function viewKey() {
-  if (!S.code) return 'home';
+  if (!S.code) return dailyOpen ? `daily:${dailyRun}` : 'home';
   const m = S.meta;
   if (!m || !S.players) return 'loading';
   if (m.phase === 'lobby') return 'lobby';
@@ -647,7 +649,86 @@ function sabotageBox() {
   return { el, update };
 }
 
+// ---------- daily doodle ----------
+const openDaily = () => { dailyOpen = true; dailyRun++; render(); };
+const closeDaily = () => { dailyOpen = false; render(); };
+function dailyClub() {
+  const known = [box.get('dailyClub'), box.get('friendsClub'), box.get('clubs', [])[0]?.id].find(C.isClubId);
+  return known ?? clubForNewRoom(null);
+}
+
 const SCREENS = {
+  daily() {
+    const day = C.dayOf(db.now());
+    const clubs = box.get('clubs', []);
+    const id = dailyClub();
+    const at = `clubs/${id}`;
+    const prompt = C.dailyPrompt(day);
+    const body = h('div', { class: 'stack' }, h('p', { role: 'status' }, 'Loading...'));
+    const drawing = () => {
+      const canvas = h('canvas', { class: 'page', role: 'img', 'aria-label': 'Drawing page' });
+      const undo = button('Undo', () => pad.undo(), 'btn small quiet');
+      const clear = button('Clear', () => pad.clear(), 'btn small quiet');
+      const done = button('Hand it in', async () => {
+        done.disabled = true;
+        try { await db.update({ [`${at}/daily/${day}/${db.uid}`]: { name: me.name, face: me.face, art: pad.art() } }); sfx('hand'); openDaily(); }
+        catch (e) { console.warn('daily', e); done.disabled = false; toast('Could not hand it in. Check your connection.'); }
+      }, 'btn');
+      const key = `daily:${day}`;
+      const draft = box.get('draft');
+      let pad = null;
+      pad = createPad(canvas, {
+        strokes: draft?.key === key ? decode(draft.art) : [],
+        onChange({ count }) { undo.disabled = clear.disabled = done.disabled = !count; if (pad) box.set('draft', { key, art: pad.art() }); },
+      });
+      body.className = 'turn';
+      body.replaceChildren(canvas, ...drawTools(pad).map((el, i) => (i === 2 ? h('div', { class: 'tools' }, el, undo, clear) : el)), done,
+        h('p', { class: 'note' }, "Hand yours in to see everyone else's."));
+    };
+    const gallery = (entries, votes, before) => {
+      const t = C.dailyTally(entries, votes);
+      const mine = votes?.[db.uid];
+      const vote = async (who) => {
+        sfx('pop');
+        await db.update({ [`${at}/dvote/${day}/${db.uid}`]: who }).then(openDaily).catch(() => toast('Your pick did not save.'));
+      };
+      const share = async () => {
+        try {
+          const blob = await stripImage({ title: 'Daily doodle', subtitle: `"${prompt}"`, items: [{ by: entries[db.uid].name, verb: 'drew', strokes: decode(entries[db.uid].art) }], siteLink: siteLink().replace(/^https?:\/\//, '') });
+          if (await sendImage(blob, `not-a-horse-daily-${day}`) === 'saved') toast('Saved to your downloads.');
+        } catch (e) { console.warn('daily image', e); toast('Could not make the picture.'); }
+      };
+      body.className = 'stack';
+      body.replaceChildren(...real([
+        before && h('p', { class: 'sheet' }, `⭐ Yesterday's favourite: ${before}`),
+        h('div', { class: 'sheet stack' }, h('ul', { class: 'tiles' }, Object.entries(entries).map(([who, e]) => {
+          const canvas = h('canvas', { width: 400, height: 400, role: 'img', 'aria-label': `${e.name}'s doodle` });
+          paint(canvas, decode(e.art));
+          const n = t.counts[who] ?? 0;
+          return h('li', { class: t.top.includes(who) ? 'tile lead' : 'tile' }, canvas, h('p', { class: 'by' }, e.name),
+            h('div', { class: 'row' }, who !== db.uid && button(mine === who ? 'Your favourite' : 'Favourite', () => vote(who), 'btn small quiet', { 'aria-pressed': String(mine === who) }),
+              h('span', { class: 'votes' }, `${t.top.includes(who) ? '⭐ ' : ''}${n} vote${n === 1 ? '' : 's'}`)));
+        }))),
+        Object.keys(entries).length < 2 && h('p', { class: 'note' }, 'Only yours so far. Tell your group to draw theirs, then check back.'),
+        button('Check for new ones', openDaily, 'btn quiet'),
+        button('Share my doodle', share, 'btn quiet'),
+      ]));
+    };
+    (async () => {
+      const get = (p) => db.get(`${at}/${p}`);
+      const prior = C.dayOf(db.now() - 86400000);
+      const [entries, votes, was, wasVotes] = await Promise.all([get(`daily/${day}`), get(`dvote/${day}`), get(`daily/${prior}`), get(`dvote/${prior}`)]);
+      const won = C.dailyTally(was, wasVotes).top.map((w) => was[w].name).join(' and ');
+      if (entries?.[db.uid]) gallery(entries, votes, won); else drawing();
+    })().catch((e) => { console.warn('daily', e); body.replaceChildren(h('p', {}, 'Could not load it. Check your connection.')); });
+    const picker = clubs.length > 1 && h('div', { class: 'tabs', 'aria-label': 'Which group' }, clubs.map((c) =>
+      button(c.names?.slice(0, 3).join(', ') || c.code, () => { box.set('dailyClub', c.id); openDaily(); }, c.id === id ? 'btn small' : 'btn small quiet')));
+    return {
+      el: h('section', { class: 'stack' }, h('header', { class: 'top' }, h('div', {}, h('h1', {}, 'Daily doodle'), h('p', { class: 'note' }, new Date(db.now()).toLocaleDateString('en', { weekday: 'long', month: 'long', day: 'numeric' }))), button('Back', closeDaily, 'btn small quiet')),
+        picker, h('p', { class: 'phrase' }, prompt), body),
+    };
+  },
+
   loading: () => ({ el: h('section', { class: 'middle' }, logo(), h('p', { role: 'status' }, 'Connecting...')) }),
 
   home() {
@@ -691,6 +772,7 @@ const SCREENS = {
       h('div', { class: 'sheet stack' },
         h('div', { class: 'field' }, h('label', { for: 'name' }, 'Your name'), h('div', { class: 'row' }, faceBtn, name)),
         linked ? [joinForm, start] : [ours, start, joinForm], error),
+      button('Daily doodle', go(async () => openDaily()), 'btn quiet'),
       h('div', { class: 'links' }, button('Hall of Fame', () => hallDialog(box.get('friendsClub')), 'link'), button('How to play', howTo, 'link'), button('Use as a TV', tvHelp, 'link'),
         !standalone && button('Add to home screen', () => {
           if (installPrompt) installGame(); else installHelp();
