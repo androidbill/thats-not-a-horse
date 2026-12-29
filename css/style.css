@@ -118,7 +118,6 @@ input::placeholder { color: #6f6885; opacity: 1; }
 .horse path:nth-child(6) { stroke: var(--ink); stroke-width: 5; }
 .wordmark .letter { stroke-dasharray: 1; animation: ink .45s calc(var(--i) * .06s) ease-out backwards; }
 @keyframes ink { from { stroke-dashoffset: 1; opacity: 0; } 1% { opacity: 1; } }
-.version { font-size: .9rem; font-weight: 700; opacity: .85; }
 .links { display: flex; flex-wrap: wrap; gap: 4px 20px; }
 .face { width: 40px; height: 40px; flex: none; }
 .face-btn { width: 52px; height: 52px; padding: 2px; background: none; border: 0; }
@@ -198,6 +197,8 @@ textarea#custom { width: 100%; box-sizing: border-box; font: inherit; padding: 1
 .nibs span { width: var(--w); height: var(--w); border-radius: 50%; background: var(--ink); opacity: .4; }
 .nibs input:checked + span { opacity: 1; box-shadow: 0 0 0 3px var(--ground), 0 0 0 5px var(--ink); }
 
+/* Always on screen, top left, on every page. */
+#version { position: fixed; z-index: 6; top: env(safe-area-inset-top); left: max(6px, env(safe-area-inset-left)); margin: 0; padding: 0 5px; border-radius: 0 0 6px 6px; background: var(--ground); color: var(--fg); font-size: 10px; line-height: 13px; font-weight: 700; pointer-events: none; }
 #timer { position: fixed; z-index: 5; inset: 0 0 auto; height: calc(env(safe-area-inset-top) + 8px); pointer-events: none; }
 #timer::before { content: ""; position: absolute; inset: 0; background: var(--ink); transform: scaleX(var(--left, 1)); transform-origin: left; transition: transform .25s linear; }
 #timer b {

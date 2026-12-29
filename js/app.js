@@ -478,7 +478,7 @@ function homeBar() {
     document.removeEventListener('click', away);
     document.removeEventListener('keydown', esc);
   }
-  return h('header', { class: 'home-bar' }, h('p', { class: 'version' }, `Version ${VERSION}`), h('div', { class: 'kebab-wrap' }, kebab, list));
+  return h('header', { class: 'home-bar' }, h('span', {}), h('div', { class: 'kebab-wrap' }, kebab, list));
 }
 
 // The round's gallery: every strip as a tile, and everyone picks one favourite (not their own).
@@ -1469,4 +1469,5 @@ async function boot() {
   render();
 }
 applyTheme();
+document.getElementById('version').textContent = `Version ${VERSION}`;
 boot();
