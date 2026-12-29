@@ -400,3 +400,33 @@ canvas.page.locked { pointer-events: none; opacity: .85; }
 .unlocks li { display: flex; align-items: center; gap: 8px; }
 .unlocks .face { width: 36px; flex: none; }
 .unlocks span { flex: 1; }
+
+/* Tablets: a wider column, so the drawing page and cards are bigger. */
+@media (min-width: 700px) and (min-height: 700px) {
+  #app:not(.tv-root) { max-width: 700px; }
+}
+/* Held sideways (tablets and phones): the drawing page on the left, everything else beside it. */
+@media (orientation: landscape) and (min-width: 640px) {
+  body:is([data-screen=draw], [data-screen=guess], [data-screen=duelDraw], [data-screen=duelGuess]) #app { max-width: 1240px; }
+  :is([data-screen=draw], [data-screen=guess], [data-screen=duelDraw], [data-screen=duelGuess]) #app > .turn {
+    --side: min(calc(100dvh - 40px), calc(100vw - 420px), 800px);
+    display: block; position: relative; min-height: var(--side);
+  }
+  :is([data-screen=draw], [data-screen=guess], [data-screen=duelDraw], [data-screen=duelGuess]) #app > .turn > * { margin: 0 0 10px calc(var(--side) + 16px); }
+  :is([data-screen=draw], [data-screen=guess], [data-screen=duelDraw], [data-screen=duelGuess]) #app > .turn > :is(canvas.page, .blindwrap) {
+    position: absolute; top: 0; left: 0; margin: 0; width: var(--side); min-width: 0;
+  }
+  [data-screen=draw] #app > .turn.twist-tiny > :is(canvas.page, .blindwrap) { width: calc(var(--side) * .45); left: calc(var(--side) * .275); }
+}
+
+/* Sideways: keep each strip drawing on screen, and on short phone screens let the bottom bar scroll with the page. */
+@media (orientation: landscape) {
+  .strip canvas { width: min(100%, 72dvh); margin-inline: auto; }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  .dock { position: static; }
+}
+/* Sideways, the heading sits where the countdown badge hangs, so it starts a little lower. */
+@media (orientation: landscape) and (min-width: 640px) {
+  :is([data-screen=draw], [data-screen=guess], [data-screen=duelDraw], [data-screen=duelGuess]) #app > .turn > .top { padding-top: 26px; }
+}
