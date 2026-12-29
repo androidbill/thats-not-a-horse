@@ -83,7 +83,7 @@ const installHelp = () => dialog('Add the game to your phone', h('ul', { class: 
 
 // ---------- rooms ----------
 async function createRoom(wanted = null) {
-  for (let tries = 0; tries < (wanted ? 1 : 6); tries++) {
+  for (let tries = 0; tries < (wanted ? 1 : 12); tries++) {
     const code = wanted ?? G.makeCode();
     try {
       if (db.kind === 'practice' && await db.get(`rooms/${code}/meta`)) { if (wanted) throw new Error('taken'); continue; }
@@ -141,7 +141,7 @@ function toggleOurRoom() {
 }
 async function joinRoom(raw) {
   const code = G.cleanCode(raw);
-  if (code.length !== 4) throw new Error('Room codes are 4 letters.');
+  if (!G.isCode(code)) throw new Error('The room code is a five-letter word.');
   const [meta, players] = await Promise.all([db.get(`rooms/${code}/meta`), db.get(`rooms/${code}/players`)]);
   if (!meta || !players) throw new Error(`There is no room called ${code}. Check the code with your host.`);
   const mine = players[db.uid];
@@ -760,7 +760,7 @@ const SCREENS = {
       },
     }, face(me.face));
     const name = h('input', { id: 'name', maxlength: 14, autocomplete: 'nickname', enterkeyhint: 'done', value: me.name, placeholder: 'Name or nickname' });
-    const code = h('input', { id: 'code', class: 'code-input', maxlength: 8, autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', enterkeyhint: 'go', value: linked, placeholder: 'BCDF' });
+    const code = h('input', { id: 'code', class: 'code-input', maxlength: 8, autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', enterkeyhint: 'go', value: linked, placeholder: 'HORSE' });
     let busy = false;
     const go = (fn) => async () => {
       if (busy) return;

@@ -1,4 +1,5 @@
 // Pure game rules. No DOM and no network, so everything here can be unit tested.
+import { WORDS } from './words.js';
 export const MIN_PLAYERS = 3;
 export const DUEL_TURNS = 6; // Pictionary duel: exactly two players, three turns drawing each
 export const MAX_PLAYERS = 12;
@@ -15,11 +16,10 @@ export const PACE = {
 // Teams: two squads, picked when a round starts, who add their stickers together.
 export const TEAMS = [{ name: 'Red Rascals', dot: '🔴' }, { name: 'Blue Bandits', dot: '🔵' }];
 
-const CODE_LETTERS = 'BCDFGHJKLMNPQRSTVWXZ';
-export const makeCode = (rand = Math.random) =>
-  Array.from({ length: 4 }, () => CODE_LETTERS[Math.floor(rand() * CODE_LETTERS.length)]).join('');
-export const cleanCode = (s) =>
-  [...String(s).toUpperCase()].filter((c) => CODE_LETTERS.includes(c)).join('').slice(0, 4);
+export const makeCode = (rand = Math.random) => WORDS[Math.floor(rand() * WORDS.length)].toUpperCase();
+export const cleanCode = (s) => String(s).toUpperCase().replace(/[^A-Z]/g, '').slice(0, 5);
+// Rooms people kept from before codes were words have four consonants, and still open.
+export const isCode = (code) => /^([A-Z]{5}|[BCDFGHJKLMNPQRSTVWXZ]{4})$/.test(code);
 
 // A strip is page 0 (the phrase) plus an even number of turns: draw, guess, draw, guess...
 // so it always finishes on a guess.

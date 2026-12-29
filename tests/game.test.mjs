@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as G from '../js/game.js';
 import * as C from '../js/club.js';
+import { WORDS } from '../js/words.js';
 import { PACKS, pickPhrases, cleanCustom } from '../js/prompts.js';
 import { encode, decode, INKS, ERASER, INK_ORDER } from '../js/pad.js';
 import { qrMatrix } from '../js/qr.js';
@@ -69,8 +70,10 @@ test('small text helpers', () => {
   assert.ok(!G.survived('', ''));
   assert.equal(G.uniqueName('Sam', ['sam', 'Sam 2']), 'Sam 3');
   assert.ok(G.uniqueName('ABCDEFGHIJKLMN', ['ABCDEFGHIJKLMN']).length <= 14);
-  assert.equal(G.cleanCode(' bc-d f '), 'BCDF');
-  assert.match(G.makeCode(), /^[BCDFGHJKLMNPQRSTVWXZ]{4}$/);
+  assert.equal(G.cleanCode(' ho-r se! '), 'HORSE');
+  assert.ok(G.isCode('HORSE') && G.isCode('BCDF') && !G.isCode('HOR') && !G.isCode('ABCD'));
+  assert.ok(G.isCode(G.makeCode()) && G.makeCode().length === 5);
+  assert.ok(WORDS.length > 1500 && WORDS.every((w) => /^[a-z]{5}$/.test(w)) && new Set(WORDS).size === WORDS.length);
 });
 
 test('phrases are unique, short enough and dealt without repeats', () => {

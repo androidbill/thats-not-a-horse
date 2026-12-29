@@ -132,8 +132,8 @@ input::placeholder { color: #6f6885; opacity: 1; }
 }
 .go .btn:disabled { opacity: 1; background: #b9b4c9; border-color: #b9b4c9; }
 .ticket { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-.code { font-size: clamp(2.2rem, 12vw, 3.2rem); line-height: 1.15; font-weight: 800; letter-spacing: .06em; margin-bottom: 8px; }
-.qr { width: 138px; flex: none; }
+.code { font-size: clamp(1.6rem, 9vw, 3rem); line-height: 1.15; font-weight: 800; letter-spacing: .02em; margin-bottom: 8px; }
+.qr { width: min(138px, 31vw); flex: none; }
 .people li { display: flex; align-items: center; gap: 10px; min-height: 54px; }
 .people li + li { border-top: 1px solid #e3e0ec; }
 .people .away .face { opacity: .35; }
@@ -358,7 +358,7 @@ body[data-screen=tv] { --ground: var(--cobalt); }
 .tv-team b { font-size: 8vmin; line-height: 1; color: var(--lemon); }
 .tv-pick { align-items: center; justify-content: center; text-align: center; }
 .tv-form { display: grid; gap: 2vmin; justify-items: center; font-size: 3vmin; font-weight: 700; }
-.tv-code-input { font: inherit; font-size: 12vmin; font-weight: 900; letter-spacing: .15em; text-transform: uppercase; text-align: center; width: 5.4em; border: 0; border-radius: 2vmin; padding: 1vmin; }
+.tv-code-input { max-width: 92vw; font: inherit; font-size: 12vmin; font-weight: 900; letter-spacing: .15em; text-transform: uppercase; text-align: center; width: 6.2em; border: 0; border-radius: 2vmin; padding: 1vmin; }
 .tv .btn { font-size: 4vmin; min-height: 9vmin; padding: 0 5vmin; }
 .tvlink { overflow-wrap: anywhere; }
 @media (orientation: portrait) { .tv-lobby { flex-direction: column; } .tv-left { flex-basis: auto; } }

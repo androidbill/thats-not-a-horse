@@ -94,3 +94,5 @@ Sounds are made in the browser, so there are no audio files to host. Settings an
 **Daily doodle:** one phrase a day, the same for everyone. Draw it when you like, then see and vote on your group's drawings. Others appear only after you hand yours in.
 
 **Renaming:** the host can rename any player, from the lobby list or from Menu, "Rename a player", at any point in a game.
+
+**Room codes** are five-letter words, such as HORSE. Four-letter codes saved earlier as "Our room" still work.

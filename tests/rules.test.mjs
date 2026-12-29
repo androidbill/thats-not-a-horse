@@ -127,6 +127,11 @@ test('database rules', async () => {
   await no(call(host, 'PUT', 'rooms/BCDF/players/nobody/name', 'Ghost'), 'naming someone who is not there');
   await no(call(host, 'PUT', `rooms/BCDF/players/${guest.uid}/face`, 3), 'host changing a face');
 
+  // Five-letter word codes
+  await yes(create(host, 'HORSE'), 'a room named with a word');
+  await no(create(host, 'HORSES'), 'a code that is too long');
+  await no(create(host, 'ABCD'), 'a four-letter code with vowels');
+
   // Leaving and removing
   await no(call(guest, 'DELETE', `rooms/BCDF/players/${host.uid}`), 'guest removing the host');
   await yes(call(host, 'DELETE', `rooms/BCDF/players/${guest.uid}`), 'host removing a guest');

@@ -37,7 +37,7 @@ export async function startTv({ db, code, box, link, version }) {
     clearInterval(timer);
     offs.forEach((off) => off());
     offs = [];
-    const input = h('input', { id: 'tvcode', class: 'tv-code-input', maxlength: 8, autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', placeholder: 'ABCD', value: box.get('tvCode') ?? '' });
+    const input = h('input', { id: 'tvcode', class: 'tv-code-input', maxlength: 8, autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', placeholder: 'HORSE', value: box.get('tvCode') ?? '' });
     const error = h('p', { class: 'error', role: 'alert' }, message ?? '');
     const form = h('form', { class: 'tv-form', onsubmit: (e) => { e.preventDefault(); connect(G.cleanCode(input.value)); } },
       h('label', { for: 'tvcode' }, 'Room code from the phones'), input, h('button', { class: 'btn' }, 'Show this room'), error,
@@ -48,7 +48,7 @@ export async function startTv({ db, code, box, link, version }) {
   }
 
   async function connect(want) {
-    if (want.length !== 4) { picker('Room codes are 4 letters.'); return; }
+    if (!G.isCode(want)) { picker('The room code is a five-letter word.'); return; }
     try {
       if (!(await db.get(`rooms/${want}/meta`))) { picker(`There is no room called ${want}. Start one on a phone first.`); return; }
       code = want;
@@ -284,6 +284,6 @@ export async function startTv({ db, code, box, link, version }) {
   }
 
   const given = G.cleanCode(code ?? '');
-  if (given.length === 4) connect(given); else picker();
+  if (G.isCode(given)) connect(given); else picker();
   return { version };
 }

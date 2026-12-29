@@ -62,7 +62,7 @@
     "rooms": {
       "$code": {
         ".write": "auth != null && !newData.exists() && (data.child('players').child(auth.uid).exists() || root.child('index').child($code).val() < now - 86400000)",
-        ".validate": "$code.matches(/^[BCDFGHJKLMNPQRSTVWXZ]{4}$/)",
+        ".validate": "$code.matches(/^([A-Z]{5}|[BCDFGHJKLMNPQRSTVWXZ]{4})$/)",
         "meta": {
           ".read": "auth != null",
           ".write": "auth != null && newData.exists() && ((!data.exists() && newData.child('host').val() === auth.uid && newData.parent().parent().parent().child('index').child($code).val() === now) || root.child('rooms').child($code).child('players').child(auth.uid).exists())",
