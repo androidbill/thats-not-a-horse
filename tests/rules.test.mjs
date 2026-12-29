@@ -120,6 +120,13 @@ test('database rules', async () => {
   await yes(call(guest, 'PUT', `${c}/dvote/2026-12-27/${guest.uid}`, host.uid), 'daily vote');
   await no(call(guest, 'PUT', `${c}/dvote/2026-12-27/${host.uid}`, guest.uid), 'voting as someone else');
 
+  // Renaming
+  await yes(call(host, 'PUT', `rooms/BCDF/players/${guest.uid}/name`, 'Renamed'), 'host renaming a guest');
+  await no(call(guest, 'PUT', `rooms/BCDF/players/${host.uid}/name`, 'Nope'), 'guest renaming the host');
+  await no(call(host, 'PUT', `rooms/BCDF/players/${guest.uid}/name`, 'x'.repeat(17)), 'a name that is too long');
+  await no(call(host, 'PUT', 'rooms/BCDF/players/nobody/name', 'Ghost'), 'naming someone who is not there');
+  await no(call(host, 'PUT', `rooms/BCDF/players/${guest.uid}/face`, 3), 'host changing a face');
+
   // Leaving and removing
   await no(call(guest, 'DELETE', `rooms/BCDF/players/${host.uid}`), 'guest removing the host');
   await yes(call(host, 'DELETE', `rooms/BCDF/players/${guest.uid}`), 'host removing a guest');

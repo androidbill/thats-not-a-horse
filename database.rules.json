@@ -73,7 +73,10 @@
           "$uid": {
             ".write": "auth != null && ((auth.uid === $uid && newData.parent().parent().child('meta').exists()) || (!newData.exists() && root.child('rooms').child($code).child('meta/host').val() === auth.uid))",
             ".validate": "newData.hasChildren(['name', 'face', 'joined', 'online'])",
-            "name": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 16" },
+            "name": {
+              ".write": "auth != null && data.exists() && newData.exists() && root.child('rooms').child($code).child('meta/host').val() === auth.uid",
+              ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 16"
+            },
             "face": { ".validate": "newData.isNumber()" },
             "joined": { ".validate": "newData.isNumber()" },
             "online": { ".validate": "newData.isBoolean()" },

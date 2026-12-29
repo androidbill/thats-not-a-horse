@@ -92,3 +92,5 @@ Sounds are made in the browser, so there are no audio files to host. Settings an
 **Extra mischief:** "Surprise rounds" turns some drawing turns into one-line, 15-second or wrong-hand challenges. "Sabotage cards" gives each player one card per round to use on someone's next drawing. "Inside jokes" deals your group's old phrases and wildest guesses back as prompts. Playing also unlocks new hats and a gold theme (see "My stats").
 
 **Daily doodle:** one phrase a day, the same for everyone. Draw it when you like, then see and vote on your group's drawings. Others appear only after you hand yours in.
+
+**Renaming:** the host can rename any player, from the lobby list or from Menu, "Rename a player", at any point in a game.

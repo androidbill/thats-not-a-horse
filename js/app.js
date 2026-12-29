@@ -148,7 +148,7 @@ async function joinRoom(raw) {
   if (!mine && Object.keys(players).length >= G.MAX_PLAYERS) throw new Error(`That room is full (${G.MAX_PLAYERS} players).`);
   const taken = Object.entries(players).filter(([id]) => id !== db.uid).map(([, p]) => p.name);
   await db.update({
-    [`rooms/${code}/players/${db.uid}`]: { name: G.uniqueName(me.name, taken), face: me.face, joined: mine?.joined ?? db.now(), online: true },
+    [`rooms/${code}/players/${db.uid}`]: { name: mine?.name ?? G.uniqueName(me.name, taken), face: me.face, joined: mine?.joined ?? db.now(), online: true },
   });
   enter(code);
 }
@@ -257,6 +257,23 @@ const finishNight = () => db.tx(room('meta'), (m) => (m.phase === 'scores' || m.
 
 // The host's own phrases, plus the group's inside jokes when that is switched on.
 const ownPhrases = () => [S.meta.settings.custom, S.meta.jokes].filter(Boolean).join('\n');
+
+// The host can rename anyone, at any point. The name is also updated on the strips already in play.
+function renameDialog(id) {
+  const input = h('input', { id: 'rename', maxlength: 14, autocomplete: 'off', value: nameOf(id), 'aria-label': 'New name' });
+  const save = async () => {
+    const typed = input.value.trim().replace(/\s+/g, ' ').slice(0, 14);
+    if (!typed || !isHost() || !S.players?.[id]) return;
+    const name = G.uniqueName(typed, Object.entries(S.players).filter(([other]) => other !== id).map(([, p]) => p.name));
+    try {
+      await db.update({ [room(`players/${id}/name`)]: name });
+      await db.tx(room('meta'), (m) => (m.roster?.[id] ? { ...m, roster: { ...m.roster, [id]: { ...m.roster[id], name } } } : undefined));
+    } catch (e) { console.warn('rename', e); toast('Could not rename them.'); }
+  };
+  dialog(`Rename ${nameOf(id)}`, input, [['Save', save, 'btn']]);
+}
+const renameAnyone = () => dialog('Rename a player', h('ul', { class: 'people' }, Object.keys(S.players ?? {}).sort(byJoined(S.players)).map((id) =>
+  personRow(id, button('Rename', (e) => { e.currentTarget.closest('dialog').close(); renameDialog(id); }, 'link', { 'aria-label': `Rename ${nameOf(id)}` })))));
 
 // ---------- playing a turn ----------
 async function submit(entry, round = S.meta.round, step = S.meta.step) {
@@ -387,7 +404,7 @@ function render() {
 const topBar = (title, note) => h('header', { class: 'top' },
   h('div', {}, h('h1', {}, title), (note || teamLine()) && h('p', { class: 'note' }, [note, teamLine()].filter(Boolean).join(' · '))),
   button('Menu', () => dialog(`Room ${S.code}`, h('p', {}, `Hosted by ${nameOf(S.meta?.host)}. Version ${VERSION}.`),
-    [['How to play', howTo, 'btn quiet'], ['Hall of Fame', () => hallDialog(S.meta?.club), 'btn quiet'], ['Settings', settingsDialog, 'btn quiet'], [ourRoom() === S.code ? 'Forget our room' : 'Make this our room', toggleOurRoom, 'btn quiet'], ['Show on a TV', tvDialog, 'btn quiet'], ['Leave room', askLeave, 'btn quiet']]), 'btn small quiet'));
+    [['How to play', howTo, 'btn quiet'], ['Hall of Fame', () => hallDialog(S.meta?.club), 'btn quiet'], ['Settings', settingsDialog, 'btn quiet'], ...(isHost() ? [['Rename a player', renameAnyone, 'btn quiet']] : []), [ourRoom() === S.code ? 'Forget our room' : 'Make this our room', toggleOurRoom, 'btn quiet'], ['Show on a TV', tvDialog, 'btn quiet'], ['Leave room', askLeave, 'btn quiet']]), 'btn small quiet'));
 const teamOf = (id) => (S.meta?.phase !== 'lobby' && S.meta?.teams?.[id] !== undefined ? G.TEAMS[S.meta.teams[id]] : null);
 const teamLine = () => { const t = teamOf(db.uid); return t ? `${t.dot} ${t.name}` : ''; };
 const personRow = (id, extra) => h('li', { class: S.players?.[id]?.online ? null : 'away' },
@@ -818,6 +835,7 @@ const SCREENS = {
         list.replaceChildren(...ids.map((id) => personRow(id, [
           id === S.meta.host && h('span', { class: 'tag' }, 'Host'),
           !S.players[id].online && h('span', { class: 'tag' }, 'Away'),
+          isHost() && button('Rename', () => renameDialog(id), 'link', { 'aria-label': `Rename ${S.players[id].name}` }),
           isHost() && id !== db.uid && button('Remove', () => remove(id), 'link', { 'aria-label': `Remove ${S.players[id].name}` })])));
         const focused = controls.contains(document.activeElement) ? document.activeElement.value : null;
         controls.replaceChildren(
