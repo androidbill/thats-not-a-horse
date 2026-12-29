@@ -53,6 +53,7 @@ export async function startTv({ db, code, box, link, version }) {
       if (!(await db.get(`rooms/${want}/meta`))) { picker(`There is no room called ${want}. Start one on a phone first.`); return; }
       code = want;
       box.set('tvCode', code);
+      history.replaceState(null, '', `?${new URLSearchParams({ ...Object.fromEntries(new URLSearchParams(location.search)), tv: code })}`); // a reload comes back to this room
       await db.update({ [`rooms/${code}/tvs/${db.uid}`]: true }); // lets this screen read the room
     } catch (e) { console.warn('tv', e); picker('Could not connect to that room.'); return; }
     T = {};

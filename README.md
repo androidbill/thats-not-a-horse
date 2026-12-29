@@ -96,3 +96,5 @@ Sounds are made in the browser, so there are no audio files to host. Settings an
 **Renaming:** the host can rename any player, from the lobby list or from Menu, "Rename a player", at any point in a game.
 
 **Room codes** are five-letter words, such as HORSE. Four-letter codes saved earlier as "Our room" still work.
+
+**Updates:** an older copy updates itself when it is on the home screen, in the lobby or running as a TV. It never reloads during a game; it waits until you are next in one of those places.

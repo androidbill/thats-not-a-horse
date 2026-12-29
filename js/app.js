@@ -434,6 +434,9 @@ async function refreshGame() {
   try {
     for (const k of await caches.keys()) await caches.delete(k);
     for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister();
+    // The host lets browsers reuse a file for ten minutes, so fetch this page's files again before reloading.
+    const mine = performance.getEntriesByType('resource').map((e) => e.name).filter((u) => u.startsWith(siteLink()));
+    await Promise.all([location.href, ...mine].map((u) => fetch(u, { cache: 'reload' }).catch(() => {})));
   } catch (e) { console.warn('refresh', e); }
   location.reload();
 }
@@ -1342,25 +1345,50 @@ async function keepAwake() {
 }
 
 // ---------- new versions ----------
-// Asks the server which version is published. If it is newer, a banner offers a refresh.
-// It never reloads by itself, so nobody loses a game in progress.
-let offered = null;
+// Asks the server which version is published. An older copy updates itself, but only at a safe moment:
+// on the home screen or in the lobby (the room is rejoined by itself), never in the middle of a game.
+let offered = null; // the newer version we know about
 async function checkForUpdate() {
   try {
     const text = await (await fetch(`js/version.js?check=${Date.now()}`, { cache: 'no-store' })).text();
     const latest = /VERSION = '(\d{4}\.\d{2}\.\d{2}\.\d{2})'/.exec(text)?.[1];
     // The numbers are zero-padded, so plain text order is date order.
-    if (!latest || latest <= VERSION || latest === offered) return;
+    if (!latest || latest <= VERSION) return;
     offered = latest;
-    const banner = h('div', { id: 'update', role: 'status' },
-      h('span', {}, `A new version is ready (${latest}).`),
-      button('Refresh', refreshGame, 'btn small'),
-      button('Later', () => banner.remove(), 'link', { 'aria-label': 'Dismiss update notice' }));
+    applyUpdate();
+  } catch { /* offline or blocked: try again later */ }
+}
+let updating = false;
+function applyUpdate() {
+  if (!offered || updating) return;
+  const typing = document.activeElement?.matches('textarea, input:not([type=radio]):not([type=checkbox])');
+  const safe = (query.has('tv') || ['home', 'lobby'].includes(document.body.dataset.screen)) && !typing && !document.querySelector('dialog[open]');
+  // If reloading did not bring the new version, do not loop: leave it to the button.
+  let tried = false;
+  try { tried = sessionStorage.getItem(`updated:${slot ?? ''}`) === offered; } catch { tried = true; }
+  if (safe && !tried) {
+    updating = true;
+    sessionStorage.setItem(`updated:${slot ?? ''}`, offered);
     document.getElementById('update')?.remove();
-    document.body.append(banner);
-  } catch { /* offline or blocked: try again next time the app is opened */ }
+    toast('Updating to the new version...');
+    setTimeout(refreshGame, 900);
+    return;
+  }
+  const note = tried ? `A new version is ready (${offered}).` : 'A new version will load after this game.';
+  const shown = document.getElementById('update');
+  if (shown?.dataset.note === note || S.dismissed === offered) return;
+  const banner = h('div', { id: 'update', role: 'status', 'data-note': note }, h('span', {}, note),
+    tried && button('Refresh', refreshGame, 'btn small'),
+    button('OK', () => { S.dismissed = offered; banner.remove(); }, 'link', { 'aria-label': 'Dismiss update notice' }));
+  shown?.remove();
+  document.body.append(banner);
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkForUpdate(); });
+function watchForUpdates() {
+  checkForUpdate();
+  setInterval(checkForUpdate, 5 * 60000);
+  setInterval(applyUpdate, 2000);
+}
 
 // ---------- stats kept on this phone only ----------
 function recordRound(code, round, mine, best) {
@@ -1442,6 +1470,7 @@ async function boot() {
       button('Try again', () => location.reload())));
     return;
   }
+  watchForUpdates();
   if (query.has('tv')) { // a big screen: only watches the room
     const { startTv } = await import('./tv.js');
     startTv({ db, code: query.get('tv'), box, link: siteLink(), version: VERSION });
@@ -1455,7 +1484,6 @@ async function boot() {
     else offlineTimer = setTimeout(() => { banner.hidden = false; }, 3000);
   });
   setInterval(tick, 250);
-  checkForUpdate();
   setTimeout(() => { if (!S.code) welcome(); }, 900);
   // Coming back after the phone closed the app: go straight back to the room.
   const last = box.get('last');
